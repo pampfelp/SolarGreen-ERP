@@ -8249,6 +8249,12 @@ function supervisorInstalarGatilho() {
     return m ? t.slice(0, 10) : '';
   }
 
+  // Id de cliente só casa se os dois lados existem; vazio nunca casa com vazio.
+  function mesmoId(a, b) {
+    var x = String(a == null ? '' : a), y = String(b == null ? '' : b);
+    return x !== '' && y !== '' && x === y;
+  }
+
   // Campo de tempo (ms) que pode faltar no doc: só vale número finito e positivo.
   function tempoOk(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
 
@@ -8270,6 +8276,13 @@ function supervisorInstalarGatilho() {
     };
   }
 
+  // [00:00:00 de ontem, 00:00:00 de hoje) em Belém, em ms.
+  function janelaOntemMs(agoraMs) {
+    var p = Funil.diaBelem(agoraMs).split('-');
+    var ate = Date.UTC(+p[0], +p[1] - 1, +p[2]) - FUSO_BELEM_MS;
+    return { de: ate - DIA_MS, ate: ate };
+  }
+
   function porOrdem(pipelines) {
     return (pipelines || []).slice().sort(function (a, b) { return (a.Ordem || 0) - (b.Ordem || 0); });
   }
@@ -8286,12 +8299,12 @@ function supervisorInstalarGatilho() {
       .forEach(function (l) { linhas[l.idAgendamento] = l; });
 
     var res = { total: 0, emAgenda: 0, semOs: [],
-      concluidas: { quitada: [], semPagamento: [], aConferir: [], semValor: [] } };
+      concluidas: { quitada: [], semPagamento: [], aConferir: [], semValor: [], naoCobrar: [] } };
     var grupoDaSituacao = { quitada: 'quitada', em_aberto: 'semPagamento', a_conferir: 'aConferir',
-      diferenca: 'aConferir', sem_valor: 'semValor', sem_cobranca: 'semValor' };
+      diferenca: 'aConferir', sem_valor: 'semValor', sem_cobranca: 'naoCobrar' };
 
     (d.leads || []).forEach(function (lead) {
-      if (lead.etapa !== ETAPA_AGENDADO) return;
+      if (String(lead.etapa || '').trim() !== ETAPA_AGENDADO) return;
       if (idsComercial.indexOf(String(lead.pipeline || primeiro)) === -1) return;
       res.total++;
 
@@ -8303,7 +8316,7 @@ function supervisorInstalarGatilho() {
       var desde = maior ? Funil.diaBelem(new Date(maior).getTime()) : diaDeTexto(lead.dataCriacao);
 
       var validas = (d.agendamentos || []).filter(function (a) {
-        return a.IdCliente === lead.idCliente && normalizar(a['Status Agendamento']) !== 'cancelado'
+        return mesmoId(a.IdCliente, lead.idCliente) && normalizar(a['Status Agendamento']) !== 'cancelado'
           && (!desde || diaDeTexto(a['Data Inicio']) >= desde);
       });
       var item = { idLead: lead.id, idCliente: lead.idCliente, nome: lead.nome, idVendedor: lead.idVendedor };
@@ -8348,7 +8361,10 @@ function supervisorInstalarGatilho() {
       if (!tecnicos[idV]) linha(idV).clientes++;
     });
     (d.notificacoes || []).forEach(function (n) {
-      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1 || !tempoOk(n.enviarEmMs) || Funil.diaBelem(n.enviarEmMs) !== ontem) return;
+      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1) return;
+      // O lembrete imediato só leva criadoEmMs; o agendado leva enviarEmMs.
+      var instante = tempoOk(n.enviarEmMs) ? n.enviarEmMs : n.criadoEmMs;
+      if (!tempoOk(instante) || Funil.diaBelem(instante) !== ontem) return;
       var idLead = String(n._id || '').split(':')[1];
       (n.para || []).forEach(function (idV) {
         if (tecnicos[idV]) return;
@@ -8370,7 +8386,7 @@ function supervisorInstalarGatilho() {
     var achados = {}, ordem = [];
 
     (d.disparos || []).forEach(function (x) {
-      if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade) return;
+      if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade || x.teste === true) return;
       var tempos = [x.respondeuEm, x.tocouEm].filter(tempoOk);
       var envio = x.enviadoEm || x.criadoEm;
       if (!tempos.length || !tempoOk(envio)) return;
@@ -8385,9 +8401,9 @@ function supervisorInstalarGatilho() {
     });
 
     return ordem.map(function (id) { return achados[id]; }).filter(function (a) {
-      if (ganho.indexOf(a.lead.etapa) !== -1) return false;
+      if (ganho.indexOf(String(a.lead.etapa || '').trim()) !== -1) return false;
       return !(d.vendas || []).some(function (v) {
-        return v.IdCliente === a.lead.idCliente && diaDeTexto(v.DataVenda) >= a.dia;
+        return mesmoId(v.IdCliente, a.lead.idCliente) && diaDeTexto(v.DataVenda) >= a.dia;
       });
     }).map(function (a) {
       var l = a.lead;
@@ -8505,11 +8521,11 @@ function supervisorInstalarGatilho() {
       }
       l.vendasLigadas.forEach(function (x) {
         (b.custos[x.idVenda] || []).forEach(function (c) {
-          if (vistos[c.IdCusto]) return;
+          if (!c.IdCusto || vistos[c.IdCusto]) return;
           vistos[c.IdCusto] = true;
-          var v = Cobranca.numero(c.Valor);
-          if (c.Status === 'Pago') co.pago += v;
-          else if (c.Status === 'Aguardando Pagamento') { co.aguardando += v; aguardandoOs.push(c); }
+          var v = Cobranca.numero(c.Valor), st = normalizar(c.Status);
+          if (st === 'pago') co.pago += v;
+          else if (st === 'aguardando pagamento') { co.aguardando += v; aguardandoOs.push(c); }
         });
       });
     });
@@ -8517,12 +8533,12 @@ function supervisorInstalarGatilho() {
 
     var contas = { venda: 0, recorrente: 0, total: 0 }, naConta = {};
     (d.custosVenda || []).forEach(function (c) {
-      if (c.Status !== 'Aguardando Pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
+      if (!c.IdCusto || normalizar(c.Status) !== 'aguardando pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
       contas.venda += Cobranca.numero(c.Valor);
       naConta[c.IdCusto] = true;
     });
     (d.custoRecorrente || []).forEach(function (r) {
-      if (r.Status === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
+      if (normalizar(r.Status) === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
     });
     contas.total = contas.venda + contas.recorrente;
 
@@ -8610,7 +8626,7 @@ function supervisorInstalarGatilho() {
       else {
         var c = sa.concluidas;
         var grupos = [['Sem OS', sa.semOs], ['Concluída e quitada', c.quitada], ['Concluída, sem pagamento registrado', c.semPagamento],
-          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor]];
+          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor], ['Concluída, não cobrar', c.naoCobrar || []]];
         var h = paragrafo('Clientes na etapa Serviço Agendado: ' + sa.total) + tabela([par('Em agenda', String(sa.emAgenda))]
           .concat(grupos.map(function (g) {
             return '<tr>' + celula(esc(g[0]) + (g[1].length ? '<br>' + nomesDe(g[1], nomeVend) : ''), '') + celula(String(g[1].length), 'text-align:right;vertical-align:top;white-space:nowrap;') + '</tr>';
@@ -8641,7 +8657,7 @@ function supervisorInstalarGatilho() {
       var co = g.custoOsSemanaAnterior, ct = g.contasSemana;
       var vazio = !co.os && !ct.total && !g.saidaPrevista && !g.entradaPrevista && !g.osSemValor;
       corpos.gastos = vazio ? nenhum() : tabela([
-        par('Custo das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
+        par('Custo lançado das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
         par('Lançado pago', dinheiro(co.pago)), par('Lançado aguardando pagamento', dinheiro(co.aguardando)),
         par('Estimado pela média', dinheiro(co.estimado)), par('OS sem estimativa', String(co.semEstimativa)),
         par('Contas desta semana', dinheiro(ct.total), true),
@@ -8681,7 +8697,7 @@ function supervisorInstalarGatilho() {
   }
 
   var api = {
-    diaDeTexto: diaDeTexto, periodos: periodos, servicoAgendado: servicoAgendado, conversas: conversas,
+    diaDeTexto: diaDeTexto, periodos: periodos, janelaOntemMs: janelaOntemMs, servicoAgendado: servicoAgendado, conversas: conversas,
     blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia,
     mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana, montarEmail: montarEmail, dinheiro: dinheiro
   };
@@ -8706,32 +8722,58 @@ function fsConsultaFaixa_(cfg, colecao, campo, de, ate, limite) {
   });
 }
 
+// Seções do relatório e as coleções de que cada uma depende. Se uma leitura falha,
+// as seções que dependem dela ficam sem cálculo e o e-mail diz o porquê.
+var RELATORIO_DIARIO_DEPENDENCIAS_ = {
+  servicoAgendado: ['funil', 'funil_pipelines', 'agendamentos', 'vendas', 'clientes'],
+  conversas: ['funil', 'vendedores', 'notificacoes'],
+  black: ['funil', 'funil_pipelines', 'disparos', 'vendas'],
+  gastos: ['agendamentos', 'vendas', 'clientes', 'custos_venda', 'custo_recorrente'],
+  vendas: ['vendas'],
+  propostas: ['funil']
+};
+
 // Lê o Firestore, calcula as seis seções (cada uma no seu try/catch) e devolve o relatório.
 function relatorioDiarioGerar_(cfg, agoraMs) {
   var R = SGRelatorioDiario, F = SGFunilContagem, normalizar = SGCobrancaRegra.normalizar;
-  var leituras = {};
-  function ler(colecao) { var l = fsListar_(cfg, colecao); leituras[colecao] = l.length; return l; }
+  var leituras = {}, falhas = {};
+  function ler(colecao, leitura) {
+    try {
+      var l = leitura();
+      leituras[colecao] = l.length;
+      return l;
+    } catch (e) {
+      falhas[colecao] = String(e && e.message || e);
+      return [];
+    }
+  }
+  function listar(colecao) { return ler(colecao, function () { return fsListar_(cfg, colecao); }); }
 
-  var funil = ler('funil'), pipelines = ler('funil_pipelines'), agendamentos = ler('agendamentos'), vendas = ler('vendas');
-  var clientes = ler('clientes'), vendedores = ler('vendedores'), custosVenda = ler('custos_venda'), custoRecorrente = ler('custo_recorrente');
+  var funil = listar('funil'), pipelines = listar('funil_pipelines'), agendamentos = listar('agendamentos'), vendas = listar('vendas');
+  var clientes = listar('clientes'), vendedores = listar('vendedores'), custosVenda = listar('custos_venda'), custoRecorrente = listar('custo_recorrente');
 
-  // Dia de Belém (UTC-3 fixo), pelo número: 00:00 de hoje em Belém = 03:00 UTC.
+  // Lembrete imediato só leva criadoEmMs; o agendado leva enviarEmMs. A consulta por criadoEmMs abre 1 h
+  // antes da janela só para trazer candidatos; quem decide o dia de cada lembrete é a regra.
+  var janela = R.janelaOntemMs(agoraMs);
+  var notificacoes = ler('notificacoes', function () {
+    var porId = {};
+    fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', janela.de, janela.ate, 5000)
+      .concat(fsConsultaFaixa_(cfg, 'notificacoes', 'criadoEmMs', janela.de - 3600000, janela.ate, 5000))
+      .forEach(function (n) { porId[n._id] = n; });
+    return Object.keys(porId).map(function (k) { return porId[k]; });
+  });
+  var disparos = ler('disparos', function () {
+    return fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_2026_11', 5000)
+      .concat(fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_img_2026_11', 5000));
+  });
+
   var hoje = F.diaBelem(agoraMs);
-  var p = hoje.split('-');
-  var inicioHoje = Date.UTC(+p[0], +p[1] - 1, +p[2]) + 3 * 3600000;
-  var inicioOntem = inicioHoje - 24 * 3600000;
-  var notificacoes = fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', inicioOntem, inicioHoje, 5000);
-  leituras.notificacoes = notificacoes.length;
-  var disparos = fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_2026_11', 5000)
-    .concat(fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_img_2026_11', 5000));
-  leituras.disparos = disparos.length;
-
   var nomeCliente = {};
   clientes.forEach(function (c) { nomeCliente[c.IdCliente] = c['Nome Razao Social'] || c.Nome || ''; });
   var leads = funil.map(function (d) {
     return {
-      id: String(d.IdFunil || d.IdOportunidade || d._id || ''), idCliente: d.IdCliente, idVendedor: d.IdVendedor,
-      etapa: d.Etapa, pipeline: d.Pipeline || '', dataCriacao: d.DataCriacao || '',
+      id: String(d._id || d.IdOportunidade || d.IdFunil || ''), idCliente: d.IdCliente, idVendedor: d.IdVendedor,
+      etapa: String(d.Etapa || '').trim(), pipeline: d.Pipeline || '', dataCriacao: d.DataCriacao || '',
       nome: nomeCliente[d.IdCliente] || d.NomeCliente || '', transicoes: d.Transicoes || [], atividades: d.Atividades || []
     };
   });
@@ -8744,6 +8786,8 @@ function relatorioDiarioGerar_(cfg, agoraMs) {
   var periodos = R.periodos(agoraMs);
   var rel = { periodos: periodos, nomes: { vendedores: nomesVend }, erros: {} };
   function secao(chave, fn) {
+    var falhou = RELATORIO_DIARIO_DEPENDENCIAS_[chave].filter(function (c) { return falhas[c]; })[0];
+    if (falhou) { rel.erros[chave] = 'falha ao ler ' + falhou + ': ' + falhas[falhou]; return; }
     try { rel[chave] = fn(); } catch (e) { rel.erros[chave] = String(e && e.message || e); }
   }
   secao('servicoAgendado', function () {
@@ -8769,31 +8813,51 @@ function relatorioDiarioGerar_(cfg, agoraMs) {
   return { rel: rel, leituras: leituras };
 }
 
+// Manda o relatório; devolve true se o e-mail do relatório saiu. Erro não tratado vira
+// um e-mail curto de "não saiu", para ninguém ficar esperando um relatório que não vem.
 function relatorioDiarioMandar_(cfg, para) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) return;
+  var agora = Date.now();
   try {
-    var gerado = relatorioDiarioGerar_(cfg, Date.now());
+    var gerado = relatorioDiarioGerar_(cfg, agora);
     var email = SGRelatorioDiario.montarEmail(gerado.rel);
     MailApp.sendEmail({ to: para, subject: email.assunto, htmlBody: email.html });
-  } finally {
-    lock.releaseLock();
+    return true;
+  } catch (e) {
+    var msg = String(e && e.message || e);
+    console.error('Relatório diário não saiu: ' + msg);
+    try {
+      var dia = SGRelatorioDiario.periodos(agora).ontem.split('-').reverse().join('/');
+      MailApp.sendEmail({
+        to: para, subject: 'Relatório do dia - ' + dia + ': não saiu',
+        htmlBody: '<p>O relatório não saiu: ' + msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;').replace(/'/g, '&#39;') + '</p>'
+      });
+    } catch (e2) {
+      console.error('Relatório diário: nem o aviso de falha saiu: ' + String(e2 && e2.message || e2));
+    }
+    return false;
   }
 }
 
 // Gatilho diário das 7h (Belém). Destinatários na propriedade RELATORIO_DIARIO_PARA.
+// A chave no cache evita mandar duas vezes o relatório do mesmo dia se o gatilho disparar de novo.
 function relatorioDiarioEnviar() {
   var cfg = fbConfig_();
   if (!cfg) { console.error('Relatório diário: falta FIREBASE_SERVICE_ACCOUNT.'); return; }
   var para = PropertiesService.getScriptProperties().getProperty('RELATORIO_DIARIO_PARA');
   if (!para) { console.error('Relatório diário: falta a propriedade RELATORIO_DIARIO_PARA.'); return; }
-  relatorioDiarioMandar_(cfg, para);
+  var ontem = SGRelatorioDiario.periodos(Date.now()).ontem;
+  var cache = CacheService.getScriptCache();
+  var chave = 'relatorio-diario:' + ontem;
+  if (cache.get(chave)) { console.warn('Relatório de ' + ontem + ' já enviado'); return; }
+  if (relatorioDiarioMandar_(cfg, para)) cache.put(chave, '1', 21600);
 }
 
-// Pelo editor: manda só para o e-mail passado, sem ler a propriedade.
+// Pelo editor: manda só para o e-mail passado (ou, sem argumento, para quem está rodando), sem ler a propriedade.
 function relatorioDiarioTeste(email) {
   var cfg = fbConfig_();
   if (!cfg) { console.error('Relatório diário: falta FIREBASE_SERVICE_ACCOUNT.'); return; }
+  email = email || Session.getActiveUser().getEmail();
   if (!email) { console.error('Relatório diário: passe o e-mail de teste.'); return; }
   relatorioDiarioMandar_(cfg, email);
 }

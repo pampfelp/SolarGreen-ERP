@@ -179,4 +179,63 @@ assert.ok(em.html.includes('Concluída, sem pagamento registrado')&&em.html.incl
 assert.ok(em.html.includes('-R$ 765,50')&&em.html.includes('R$ 1.234,50')&&em.html.includes('Sem vendedor')&&em.html.includes('Ana'));
 assert.ok(em.html.includes('Não calculado: falha ao ler disparos'));
 
+// ── Rodada da revisão final ─────────────────────────────────────────────
+// 1. Status com caixa e espaço
+g=gs({custoRecorrente:[rec('r1',2,{Status:'Ativo'}),rec('r2',2,{Status:' ATIVO '}),rec('r3',2,{Status:'Inativo'})]});
+assert.equal(g.contasSemana.recorrente,200);
+g=gs({agendamentos:duasOs,vendas:[v1],custosVenda:[cus('k1','V1',300,' Pago ','20/11/2026'),cus('k2','V1',200,'aguardando pagamento','2026-12-10')]});
+assert.deepEqual([g.custoOsSemanaAnterior.pago,g.custoOsSemanaAnterior.aguardando],[300,200]);
+g=gs({custosVenda:[cus('k3','Vx',90,' Aguardando Pagamento ','02/12/2026')]});
+assert.equal(g.contasSemana.venda,90);
+
+// 2. janelaOntemMs e lembretes
+const BEL=(a,b,c,h,m,s)=>Date.UTC(a,b,c,h+3,m||0,s||0); // horário de Belém -> ms
+const iniJ=BEL(2026,11,2,0,0,0), fimJ=BEL(2026,11,3,0,0,0);
+assert.deepEqual(R.janelaOntemMs(BEL(2026,11,3,0,30)),{de:iniJ,ate:fimJ});
+assert.deepEqual(R.janelaOntemMs(BEL(2026,11,3,23,30)),{de:iniJ,ate:fimJ});
+assert.deepEqual(R.janelaOntemMs(BEL(2026,11,3,0,0,0)),{de:iniJ,ate:fimJ});
+assert.ok(BEL(2026,11,2,23,59,59)>=iniJ&&BEL(2026,11,2,23,59,59)<fimJ); // 23:59:59 de ontem dentro
+assert.ok(!(BEL(2026,11,3,0,0,0)<fimJ)); // 00:00:00 de hoje fora
+const ntf=(tipo,lead,extra)=>Object.assign({_id:tipo+':'+lead+':k',tipo,para:['v2']},extra);
+const cl=(ns)=>R.conversas({leads:[],notificacoes:ns,vendedores:vend,ontem:ont});
+assert.equal(cl([ntf('supervisor_lembrete','L9',{criadoEmMs:BEL(2026,11,2,10)})])[0].lembretes,1); // só criadoEmMs
+assert.equal(cl([ntf('supervisor_lembrete','L9',{enviarEmMs:BEL(2026,11,2,10),criadoEmMs:BEL(2026,11,1,10)})])[0].lembretes,1);
+assert.deepEqual(cl([ntf('supervisor_lembrete','L9',{enviarEmMs:BEL(2026,11,3,8),criadoEmMs:BEL(2026,11,2,23,30)})]),[]);
+assert.deepEqual(cl([ntf('supervisor_lembrete','L9',{enviarEmMs:0,criadoEmMs:'x'})]),[]);
+
+// 3. "não cobrar" separado de "sem valor"
+r=sa([lead('1')],[os('a','c1',{Valor:0.01})]);
+assert.deepEqual([r.concluidas.naoCobrar.length,r.concluidas.semValor.length],[1,0]);
+r=sa([lead('1')],[os('a','c1',{Valor:0})]);
+assert.deepEqual([r.concluidas.naoCobrar.length,r.concluidas.semValor.length],[0,1]);
+em=R.montarEmail(Object.assign({},relVazio,{servicoAgendado:{total:1,emAgenda:0,semOs:[],concluidas:{quitada:[],semPagamento:[],aConferir:[],semValor:[],naoCobrar:[{idLead:'l1',nome:'Fulano',idVendedor:'v1'}]}},nomes:{vendedores:{v1:'Ana'}}}));
+assert.ok(em.html.indexOf('Concluída, não cobrar')>em.html.indexOf('Concluída, sem valor')&&em.html.includes('Fulano (Ana)'));
+
+// 6. IdCliente vazio não casa com nada
+r=sa([lead('1',{idCliente:''})],[os('a','',{})]);
+assert.deepEqual([r.total,r.semOs.length,r.concluidas.semPagamento.length],[1,1,0]);
+r=sa([lead('1',{idCliente:undefined})],[os('a',undefined,{})]);
+assert.equal(r.semOs.length,1);
+assert.equal(bs([disp()],[lb({idCliente:''})],[{IdCliente:'',DataVenda:'05/12/2026'}]).length,1);
+assert.equal(bs([disp()],[lb({idCliente:''})],[{DataVenda:'05/12/2026'}]).length,1);
+assert.equal(bs([disp()],[lb({idCliente:123})],[{IdCliente:'123',DataVenda:'05/12/2026'}]).length,0);
+
+// 7. rótulo do custo lançado
+em=R.montarEmail(Object.assign({},relVazio,{gastos:Object.assign({},relVazio.gastos,{custoOsSemanaAnterior:{os:2,total:500,pago:300,aguardando:200,estimado:0,semEstimativa:0}})}));
+assert.ok(em.html.includes('Custo lançado das OS da semana passada (2 OS)'));
+
+// 8. custo sem IdCusto é ignorado
+g=gs({agendamentos:duasOs,vendas:[v1],custosVenda:[cus(undefined,'V1',300,'Pago','20/11/2026'),cus('k2','V1',200,'Aguardando Pagamento','2026-12-10')]});
+assert.deepEqual([g.custoOsSemanaAnterior.pago,g.custoOsSemanaAnterior.aguardando],[0,200]);
+g=gs({custosVenda:[cus('','Vx',90,'Aguardando Pagamento','02/12/2026'),cus(undefined,'Vx',10,'Aguardando Pagamento','02/12/2026')]});
+assert.equal(g.contasSemana.venda,0);
+
+// 9. etapa com espaço
+r=sa([lead('1',{etapa:' Serviço Agendado '})],[]); assert.equal(r.total,1);
+assert.equal(bs([disp()],[lb({etapa:' Ganho '})]).length,0);
+
+// 10. disparo de teste é ignorado no Black
+assert.equal(bs([disp({teste:true})]).length,0);
+assert.equal(bs([disp({teste:false})]).length,1);
+
 console.log('relatorio-diario-regras: ok');

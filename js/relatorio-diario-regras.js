@@ -36,6 +36,12 @@
     return m ? t.slice(0, 10) : '';
   }
 
+  // Id de cliente só casa se os dois lados existem; vazio nunca casa com vazio.
+  function mesmoId(a, b) {
+    var x = String(a == null ? '' : a), y = String(b == null ? '' : b);
+    return x !== '' && y !== '' && x === y;
+  }
+
   // Campo de tempo (ms) que pode faltar no doc: só vale número finito e positivo.
   function tempoOk(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
 
@@ -57,6 +63,13 @@
     };
   }
 
+  // [00:00:00 de ontem, 00:00:00 de hoje) em Belém, em ms.
+  function janelaOntemMs(agoraMs) {
+    var p = Funil.diaBelem(agoraMs).split('-');
+    var ate = Date.UTC(+p[0], +p[1] - 1, +p[2]) - FUSO_BELEM_MS;
+    return { de: ate - DIA_MS, ate: ate };
+  }
+
   function porOrdem(pipelines) {
     return (pipelines || []).slice().sort(function (a, b) { return (a.Ordem || 0) - (b.Ordem || 0); });
   }
@@ -73,12 +86,12 @@
       .forEach(function (l) { linhas[l.idAgendamento] = l; });
 
     var res = { total: 0, emAgenda: 0, semOs: [],
-      concluidas: { quitada: [], semPagamento: [], aConferir: [], semValor: [] } };
+      concluidas: { quitada: [], semPagamento: [], aConferir: [], semValor: [], naoCobrar: [] } };
     var grupoDaSituacao = { quitada: 'quitada', em_aberto: 'semPagamento', a_conferir: 'aConferir',
-      diferenca: 'aConferir', sem_valor: 'semValor', sem_cobranca: 'semValor' };
+      diferenca: 'aConferir', sem_valor: 'semValor', sem_cobranca: 'naoCobrar' };
 
     (d.leads || []).forEach(function (lead) {
-      if (lead.etapa !== ETAPA_AGENDADO) return;
+      if (String(lead.etapa || '').trim() !== ETAPA_AGENDADO) return;
       if (idsComercial.indexOf(String(lead.pipeline || primeiro)) === -1) return;
       res.total++;
 
@@ -90,7 +103,7 @@
       var desde = maior ? Funil.diaBelem(new Date(maior).getTime()) : diaDeTexto(lead.dataCriacao);
 
       var validas = (d.agendamentos || []).filter(function (a) {
-        return a.IdCliente === lead.idCliente && normalizar(a['Status Agendamento']) !== 'cancelado'
+        return mesmoId(a.IdCliente, lead.idCliente) && normalizar(a['Status Agendamento']) !== 'cancelado'
           && (!desde || diaDeTexto(a['Data Inicio']) >= desde);
       });
       var item = { idLead: lead.id, idCliente: lead.idCliente, nome: lead.nome, idVendedor: lead.idVendedor };
@@ -135,7 +148,10 @@
       if (!tecnicos[idV]) linha(idV).clientes++;
     });
     (d.notificacoes || []).forEach(function (n) {
-      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1 || !tempoOk(n.enviarEmMs) || Funil.diaBelem(n.enviarEmMs) !== ontem) return;
+      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1) return;
+      // O lembrete imediato só leva criadoEmMs; o agendado leva enviarEmMs.
+      var instante = tempoOk(n.enviarEmMs) ? n.enviarEmMs : n.criadoEmMs;
+      if (!tempoOk(instante) || Funil.diaBelem(instante) !== ontem) return;
       var idLead = String(n._id || '').split(':')[1];
       (n.para || []).forEach(function (idV) {
         if (tecnicos[idV]) return;
@@ -157,7 +173,7 @@
     var achados = {}, ordem = [];
 
     (d.disparos || []).forEach(function (x) {
-      if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade) return;
+      if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade || x.teste === true) return;
       var tempos = [x.respondeuEm, x.tocouEm].filter(tempoOk);
       var envio = x.enviadoEm || x.criadoEm;
       if (!tempos.length || !tempoOk(envio)) return;
@@ -172,9 +188,9 @@
     });
 
     return ordem.map(function (id) { return achados[id]; }).filter(function (a) {
-      if (ganho.indexOf(a.lead.etapa) !== -1) return false;
+      if (ganho.indexOf(String(a.lead.etapa || '').trim()) !== -1) return false;
       return !(d.vendas || []).some(function (v) {
-        return v.IdCliente === a.lead.idCliente && diaDeTexto(v.DataVenda) >= a.dia;
+        return mesmoId(v.IdCliente, a.lead.idCliente) && diaDeTexto(v.DataVenda) >= a.dia;
       });
     }).map(function (a) {
       var l = a.lead;
@@ -292,11 +308,11 @@
       }
       l.vendasLigadas.forEach(function (x) {
         (b.custos[x.idVenda] || []).forEach(function (c) {
-          if (vistos[c.IdCusto]) return;
+          if (!c.IdCusto || vistos[c.IdCusto]) return;
           vistos[c.IdCusto] = true;
-          var v = Cobranca.numero(c.Valor);
-          if (c.Status === 'Pago') co.pago += v;
-          else if (c.Status === 'Aguardando Pagamento') { co.aguardando += v; aguardandoOs.push(c); }
+          var v = Cobranca.numero(c.Valor), st = normalizar(c.Status);
+          if (st === 'pago') co.pago += v;
+          else if (st === 'aguardando pagamento') { co.aguardando += v; aguardandoOs.push(c); }
         });
       });
     });
@@ -304,12 +320,12 @@
 
     var contas = { venda: 0, recorrente: 0, total: 0 }, naConta = {};
     (d.custosVenda || []).forEach(function (c) {
-      if (c.Status !== 'Aguardando Pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
+      if (!c.IdCusto || normalizar(c.Status) !== 'aguardando pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
       contas.venda += Cobranca.numero(c.Valor);
       naConta[c.IdCusto] = true;
     });
     (d.custoRecorrente || []).forEach(function (r) {
-      if (r.Status === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
+      if (normalizar(r.Status) === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
     });
     contas.total = contas.venda + contas.recorrente;
 
@@ -397,7 +413,7 @@
       else {
         var c = sa.concluidas;
         var grupos = [['Sem OS', sa.semOs], ['Concluída e quitada', c.quitada], ['Concluída, sem pagamento registrado', c.semPagamento],
-          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor]];
+          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor], ['Concluída, não cobrar', c.naoCobrar || []]];
         var h = paragrafo('Clientes na etapa Serviço Agendado: ' + sa.total) + tabela([par('Em agenda', String(sa.emAgenda))]
           .concat(grupos.map(function (g) {
             return '<tr>' + celula(esc(g[0]) + (g[1].length ? '<br>' + nomesDe(g[1], nomeVend) : ''), '') + celula(String(g[1].length), 'text-align:right;vertical-align:top;white-space:nowrap;') + '</tr>';
@@ -428,7 +444,7 @@
       var co = g.custoOsSemanaAnterior, ct = g.contasSemana;
       var vazio = !co.os && !ct.total && !g.saidaPrevista && !g.entradaPrevista && !g.osSemValor;
       corpos.gastos = vazio ? nenhum() : tabela([
-        par('Custo das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
+        par('Custo lançado das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
         par('Lançado pago', dinheiro(co.pago)), par('Lançado aguardando pagamento', dinheiro(co.aguardando)),
         par('Estimado pela média', dinheiro(co.estimado)), par('OS sem estimativa', String(co.semEstimativa)),
         par('Contas desta semana', dinheiro(ct.total), true),
@@ -468,7 +484,7 @@
   }
 
   var api = {
-    diaDeTexto: diaDeTexto, periodos: periodos, servicoAgendado: servicoAgendado, conversas: conversas,
+    diaDeTexto: diaDeTexto, periodos: periodos, janelaOntemMs: janelaOntemMs, servicoAgendado: servicoAgendado, conversas: conversas,
     blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia,
     mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana, montarEmail: montarEmail, dinheiro: dinheiro
   };

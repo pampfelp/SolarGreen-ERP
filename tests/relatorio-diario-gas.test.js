@@ -30,6 +30,35 @@ assert.match(inst,/getHandlerFunction\(\) === 'relatorioDiarioEnviar'\) ScriptAp
 assert.ok(inst.includes("newTrigger('relatorioDiarioEnviar')"));
 assert.ok(inst.includes('everyDays(1)')&&inst.includes('atHour(7)')&&inst.includes("inTimezone('America/Belem')"));
 
+// Rodada da revisão final: trecho do relatório no Apps Script.
+const trecho=(de,ate)=>{const a=gs.indexOf(de);assert.ok(a!==-1,'CODE GS.txt sem '+de);const b=gs.indexOf(ate,a);assert.ok(b>a);return gs.slice(a,b);};
+const gerar=trecho('function relatorioDiarioGerar_(','function relatorioDiarioMandar_(');
+const mandar=trecho('function relatorioDiarioMandar_(','function relatorioDiarioEnviar(');
+const enviar=trecho('function relatorioDiarioEnviar(','function relatorioDiarioTeste(');
+const teste=trecho('function relatorioDiarioTeste(','function relatorioDiarioInstalarGatilho(');
+// sem trava global (o webhook de cobrança e o agendamento usam a mesma)
+assert.ok(!/LockService/.test(mandar+enviar+teste),'relatório não pode usar LockService');
+// cache por dia só no gatilho
+assert.ok(enviar.includes("CacheService.getScriptCache()")&&enviar.includes("'relatorio-diario:' + ontem")&&enviar.includes('21600')&&enviar.includes("' já enviado'"));
+assert.ok(!/CacheService/.test(teste));
+// lembretes: duas consultas pela janela da regra, juntadas por _id
+assert.ok(gerar.includes('R.janelaOntemMs(agoraMs)'));
+assert.ok(gerar.includes("fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', janela.de, janela.ate"));
+assert.ok(gerar.includes("fsConsultaFaixa_(cfg, 'notificacoes', 'criadoEmMs', janela.de - 3600000, janela.ate"));
+assert.ok(gerar.includes('porId[n._id] = n'));
+// falha de leitura vira erro da seção, com as dependências do pedido
+assert.ok(gerar.includes("'falha ao ler ' + falhou + ': ' + falhas[falhou]"));
+const dep=trecho('var RELATORIO_DIARIO_DEPENDENCIAS_','// Lê o Firestore');
+[["servicoAgendado","'funil', 'funil_pipelines', 'agendamentos', 'vendas', 'clientes'"],["conversas","'funil', 'vendedores', 'notificacoes'"],
+ ["black","'funil', 'funil_pipelines', 'disparos', 'vendas'"],["gastos","'agendamentos', 'vendas', 'clientes', 'custos_venda', 'custo_recorrente'"],
+ ["vendas","'vendas'"],["propostas","'funil'"]].forEach(([k,v])=>assert.ok(dep.includes(k+': ['+v+']'),'dependências de '+k));
+// erro não tratado vira e-mail "não saiu"
+assert.ok(mandar.includes('catch (e)')&&mandar.includes("': não saiu'")&&mandar.includes("'<p>O relatório não saiu: '")&&mandar.includes('console.error'));
+// id do lead e etapa
+assert.ok(gerar.includes('String(d._id || d.IdOportunidade || d.IdFunil')&&gerar.includes("etapa: String(d.Etapa || '').trim()"));
+// teste sem argumento usa o usuário ativo
+assert.ok(teste.includes('email || Session.getActiveUser().getEmail()'));
+
 // Carga no GAS: global sem module, require nem window.
 const ctx=vm.createContext({});
 ARQUIVOS.forEach(nome=>vm.runInContext(copias[nome],ctx,{filename:nome}));
