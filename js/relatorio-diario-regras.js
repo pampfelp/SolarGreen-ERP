@@ -36,6 +36,9 @@
     return m ? t.slice(0, 10) : '';
   }
 
+  // Campo de tempo (ms) que pode faltar no doc: só vale número finito e positivo.
+  function tempoOk(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
+
   function somaDias(dia, n) {
     var p = dia.split('-');
     return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) + n * DIA_MS).toISOString().slice(0, 10);
@@ -132,7 +135,7 @@
       if (!tecnicos[idV]) linha(idV).clientes++;
     });
     (d.notificacoes || []).forEach(function (n) {
-      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1 || Funil.diaBelem(n.enviarEmMs) !== ontem) return;
+      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1 || !tempoOk(n.enviarEmMs) || Funil.diaBelem(n.enviarEmMs) !== ontem) return;
       var idLead = String(n._id || '').split(':')[1];
       (n.para || []).forEach(function (idV) {
         if (tecnicos[idV]) return;
@@ -155,11 +158,12 @@
 
     (d.disparos || []).forEach(function (x) {
       if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade) return;
-      var tempos = [x.respondeuEm, x.tocouEm].filter(function (t) { return t > 0; });
-      if (!tempos.length) return;
+      var tempos = [x.respondeuEm, x.tocouEm].filter(tempoOk);
+      var envio = x.enviadoEm || x.criadoEm;
+      if (!tempos.length || !tempoOk(envio)) return;
       var lead = porLead[x.idOportunidade];
       if (!lead) return;
-      var dia = Funil.diaBelem(x.enviadoEm || x.criadoEm);
+      var dia = Funil.diaBelem(envio);
       var inter = Funil.diaBelem(Math.min.apply(null, tempos));
       var a = achados[lead.id];
       if (!a) { achados[lead.id] = { lead: lead, dia: dia, interagiuEm: inter }; ordem.push(lead.id); return; }

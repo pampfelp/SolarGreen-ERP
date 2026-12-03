@@ -77,6 +77,11 @@ assert.equal(bs([disp(),disp({modelo:'black_plantao_solar_img_2026_11'})]).lengt
 // 23:30 de Belém = 02:30 UTC do dia seguinte
 assert.equal(bs([disp({respondeuEm:T(2026,11,2,2,30)})])[0].interagiuEm,'2026-12-01');
 
+// campos de tempo ausentes não derrubam
+assert.deepEqual(R.conversas({leads:[],notificacoes:[{_id:'supervisor_contato:L1:k',tipo:'supervisor_contato',para:['v1']}],vendedores:vend,ontem:ont}),[]);
+assert.equal(bs([disp({enviadoEm:undefined,criadoEm:undefined})]).length,0);
+assert.equal(bs([disp({enviadoEm:undefined,criadoEm:T(2026,10,30,15)})]).length,1);
+
 // vendasDoDia
 let vd=R.vendasDoDia({ontem:ont,vendas:[{IdVenda:'1',IdCliente:'c1',IdVendedor:'v1',DataVenda:'02/12/2026',Valor:'1.000,50'},{IdVenda:'2',IdCliente:'c2',IdVendedor:'v1',DataVenda:'2026-12-02',Valor:500},{IdVenda:'3',IdCliente:'da6dbd89',IdVendedor:'v2',DataVenda:'02/12/2026',Valor:900},{IdVenda:'4',IdCliente:'c3',IdVendedor:'v2',DataVenda:'03/12/2026',Valor:10}]});
 assert.deepEqual(vd,{quantidade:2,valor:1500.5,porVendedor:{v1:{quantidade:2,valor:1500.5}}});
