@@ -149,4 +149,34 @@ assert.deepEqual([g.entradaPrevista,g.osSemValor],[0,1]);
 g=gs({agendamentos:[ent('e1','c1',{'Status Agendamento':'Agendado',Valor:400})],custosVenda:[cus('k9','Vx',100.1,'Aguardando Pagamento','2026-12-01')],custoRecorrente:[rec('r1',2,{Valor:'50,25'})]});
 assert.deepEqual([g.saidaPrevista,g.saldo],[150.35,249.65]);
 
+// montarEmail
+const relVazio={periodos:per,servicoAgendado:{total:0,emAgenda:0,semOs:[],concluidas:{quitada:[],semPagamento:[],aConferir:[],semValor:[]}},
+  conversas:[],black:[],gastos:{custoOsSemanaAnterior:{os:0,total:0,pago:0,aguardando:0,estimado:0,semEstimativa:0},contasSemana:{venda:0,recorrente:0,total:0},saidaPrevista:0,entradaPrevista:0,osSemValor:0,saldo:0},
+  vendas:{quantidade:0,valor:0,porVendedor:{}},propostas:{quantidade:0,porVendedor:{}},nomes:{vendedores:{}}};
+let em=R.montarEmail(relVazio);
+assert.equal(em.assunto,'Relatório do dia - 02/12/2026 (ontem)');
+const titulos=['Serviço agendado','Conversas de ontem','Black sem venda','Gastos da semana','Vendas de ontem','Propostas de ontem'];
+const pos=titulos.map(t=>em.html.indexOf(t));
+assert.ok(pos.every(p=>p>=0)&&pos.every((p,i)=>!i||p>pos[i-1]),'seções fora de ordem');
+assert.equal(em.html.split('Nenhum').length-1,6);
+assert.ok(!/<style|devendo/i.test(em.html));
+// dinheiro
+assert.equal(R.dinheiro(1234.5),'R$ 1.234,50');
+assert.equal(R.dinheiro(-1234567.891),'-R$ 1.234.567,89');
+assert.equal(R.dinheiro(0),'R$ 0,00');
+assert.equal(R.dinheiro(0.004),'R$ 0,00');
+// conteúdo, escape, limite e erro por seção
+const itens=Array.from({length:32},(_,i)=>({idLead:'l'+i,idCliente:'c'+i,nome:'Cliente '+i,idVendedor:'v1'}));
+itens[0].nome='<script>alert(1)</script> & "x"';
+em=R.montarEmail(Object.assign({},relVazio,{
+  servicoAgendado:{total:34,emAgenda:2,semOs:[],concluidas:{quitada:[],semPagamento:itens,aConferir:[],semValor:[]}},
+  conversas:[{idVendedor:'v1',nome:'',clientes:5,lembretes:3,lembretesComConversa:2}],
+  gastos:Object.assign({},relVazio.gastos,{saidaPrevista:2000,entradaPrevista:1234.5,saldo:-765.5,contasSemana:{venda:1,recorrente:2,total:3}}),
+  vendas:{quantidade:2,valor:3000,porVendedor:{v1:{quantidade:2,valor:3000}}},propostas:{quantidade:1,porVendedor:{v2:1}},
+  nomes:{vendedores:{v1:'Ana'}},erros:{black:'falha ao ler disparos'}}));
+assert.ok(!em.html.includes('<script>')&&em.html.includes('&lt;script&gt;')&&em.html.includes('&amp;')&&em.html.includes('&quot;x&quot;'));
+assert.ok(em.html.includes('Concluída, sem pagamento registrado')&&em.html.includes('Cliente 29 (Ana)')&&!em.html.includes('Cliente 30 (')&&em.html.includes('e mais 2'));
+assert.ok(em.html.includes('-R$ 765,50')&&em.html.includes('R$ 1.234,50')&&em.html.includes('Sem vendedor')&&em.html.includes('Ana'));
+assert.ok(em.html.includes('Não calculado: falha ao ler disparos'));
+
 console.log('relatorio-diario-regras: ok');

@@ -336,10 +336,141 @@
       osSemValor: semValor, saldo: centavos(entrada - saida) };
   }
 
+  // ── E-mail ──────────────────────────────────────────────────────────────
+  // Só tabela e CSS inline (o Gmail descarta <style>). Cores do sistema visual da Solar Green.
+  var COR = { breu: '#06241a', verde: '#78D800', texto: '#003122', linha: '#9aa39a', branco: '#ffffff' };
+  var LIMITE_NOMES = 30;
+  var FONTE = 'font-family:Arial,Helvetica,sans-serif;';
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // 'R$ 1.234,56'; negativo '-R$ 1.234,56'. À mão, porque Intl muda entre Node e Apps Script.
+  function dinheiro(n) {
+    var c = Math.round(Math.abs(Number(n) || 0) * 100);
+    var reais = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+$)/g, '.');
+    var cent = ('0' + (c % 100)).slice(-2);
+    return (n < 0 && c > 0 ? '-' : '') + 'R$ ' + reais + ',' + cent;
+  }
+
+  function dataBr(dia) { var p = String(dia || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+
+  function celula(txt, ext) { return '<td style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.texto + ';padding:6px 8px;border-bottom:1px solid ' + COR.linha + ';' + (ext || '') + '">' + txt + '</td>'; }
+  function tabela(linhas) { return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">' + linhas.join('') + '</table>'; }
+  function par(rotulo, valor, forte) {
+    var f = forte ? 'font-weight:bold;' : '';
+    return '<tr>' + celula(esc(rotulo), f) + celula(valor, 'text-align:right;white-space:nowrap;' + f) + '</tr>';
+  }
+  function paragrafo(txt) { return '<p style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.texto + ';margin:0;padding:6px 8px;">' + txt + '</p>'; }
+  function nenhum() { return paragrafo('Nenhum'); }
+
+  function nomesDe(itens, nomeVend) {
+    var lista = itens.slice(0, LIMITE_NOMES).map(function (i) {
+      return esc(i.nome || 'Sem nome') + ' (' + esc(nomeVend(i.idVendedor)) + ')';
+    }).join(', ');
+    if (itens.length > LIMITE_NOMES) lista += ' e mais ' + (itens.length - LIMITE_NOMES);
+    return lista;
+  }
+
+  function secao(titulo, corpo) {
+    return '<tr><td style="padding:20px 0 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+      + '<td style="' + FONTE + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR.texto + ';padding:2px 0 2px 10px;border-left:4px solid ' + COR.verde + ';">' + esc(titulo) + '</td></tr>'
+      + '<tr><td style="padding:6px 0 0 0;">' + corpo + '</td></tr></table></td></tr>';
+  }
+
+  function montarEmail(rel) {
+    var erros = rel.erros || {};
+    var vend = (rel.nomes && rel.nomes.vendedores) || {};
+    function nomeVend(id) { return vend[id] || 'Sem vendedor'; }
+    function porVendedor(mapa, valorDe) {
+      return Object.keys(mapa || {}).map(function (id) { return { id: id, v: mapa[id] }; })
+        .sort(function (a, b) { return valorDe(b.v) - valorDe(a.v); });
+    }
+
+    var corpos = {};
+
+    var sa = rel.servicoAgendado;
+    if (!erros.servicoAgendado && sa) {
+      if (!sa.total) corpos.servicoAgendado = nenhum();
+      else {
+        var c = sa.concluidas;
+        var grupos = [['Sem OS', sa.semOs], ['Concluída e quitada', c.quitada], ['Concluída, sem pagamento registrado', c.semPagamento],
+          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor]];
+        var h = paragrafo('Clientes na etapa Serviço Agendado: ' + sa.total) + tabela([par('Em agenda', String(sa.emAgenda))]
+          .concat(grupos.map(function (g) {
+            return '<tr>' + celula(esc(g[0]) + (g[1].length ? '<br>' + nomesDe(g[1], nomeVend) : ''), '') + celula(String(g[1].length), 'text-align:right;vertical-align:top;white-space:nowrap;') + '</tr>';
+          })));
+        corpos.servicoAgendado = h;
+      }
+    }
+
+    if (!erros.conversas && rel.conversas) {
+      corpos.conversas = !rel.conversas.length ? nenhum() : tabela(['<tr>' + ['Vendedor', 'Clientes', 'Lembretes', 'Lembretes com conversa'].map(function (t, i) {
+        return celula(esc(t), 'font-weight:bold;' + (i ? 'text-align:right;' : ''));
+      }).join('') + '</tr>'].concat(rel.conversas.map(function (l) {
+        return '<tr>' + celula(esc(vend[l.idVendedor] || l.nome || 'Sem vendedor')) + celula(String(l.clientes), 'text-align:right;')
+          + celula(String(l.lembretes), 'text-align:right;') + celula(String(l.lembretesComConversa), 'text-align:right;') + '</tr>';
+      })));
+    }
+
+    if (!erros.black && rel.black) {
+      var b = rel.black;
+      corpos.black = !b.length ? nenhum() : paragrafo(b.length + (b.length === 1 ? ' cliente respondeu e ainda não comprou.' : ' clientes responderam e ainda não compraram.'))
+        + tabela(b.slice(0, LIMITE_NOMES).map(function (x) {
+          return '<tr>' + celula(esc(x.nome || 'Sem nome')) + celula(esc(x.etapa || '')) + celula(esc(nomeVend(x.idVendedor))) + '</tr>';
+        }).concat(b.length > LIMITE_NOMES ? ['<tr>' + celula('e mais ' + (b.length - LIMITE_NOMES)).replace('<td ', '<td colspan="3" ') + '</tr>'] : []));
+    }
+
+    var g = rel.gastos;
+    if (!erros.gastos && g) {
+      var co = g.custoOsSemanaAnterior, ct = g.contasSemana;
+      var vazio = !co.os && !ct.total && !g.saidaPrevista && !g.entradaPrevista && !g.osSemValor;
+      corpos.gastos = vazio ? nenhum() : tabela([
+        par('Custo das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
+        par('Lançado pago', dinheiro(co.pago)), par('Lançado aguardando pagamento', dinheiro(co.aguardando)),
+        par('Estimado pela média', dinheiro(co.estimado)), par('OS sem estimativa', String(co.semEstimativa)),
+        par('Contas desta semana', dinheiro(ct.total), true),
+        par('Custos de venda', dinheiro(ct.venda)), par('Custos recorrentes', dinheiro(ct.recorrente)),
+        par('Saída prevista', dinheiro(g.saidaPrevista), true), par('Entrada prevista (OS desta semana)', dinheiro(g.entradaPrevista), true),
+        par('OS sem valor', String(g.osSemValor)), par('Saldo previsto', dinheiro(g.saldo), true)
+      ]);
+    }
+
+    var v = rel.vendas;
+    if (!erros.vendas && v) {
+      corpos.vendas = !v.quantidade ? nenhum() : paragrafo(v.quantidade + (v.quantidade === 1 ? ' venda, ' : ' vendas, ') + dinheiro(v.valor))
+        + tabela(porVendedor(v.porVendedor, function (x) { return x.valor; }).map(function (x) {
+          return par(nomeVend(x.id), x.v.quantidade + (x.v.quantidade === 1 ? ' venda, ' : ' vendas, ') + dinheiro(x.v.valor));
+        }));
+    }
+
+    var p = rel.propostas;
+    if (!erros.propostas && p) {
+      corpos.propostas = !p.quantidade ? nenhum() : paragrafo(p.quantidade + (p.quantidade === 1 ? ' proposta' : ' propostas'))
+        + tabela(porVendedor(p.porVendedor, function (x) { return x; }).map(function (x) { return par(nomeVend(x.id), String(x.v)); }));
+    }
+
+    var secoes = [['servicoAgendado', 'Serviço agendado'], ['conversas', 'Conversas de ontem'], ['black', 'Black sem venda'],
+      ['gastos', 'Gastos da semana'], ['vendas', 'Vendas de ontem'], ['propostas', 'Propostas de ontem']];
+    var dia = dataBr(rel.periodos.ontem);
+    var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relatório do dia</title></head>'
+      + '<body style="margin:0;padding:0;background:' + COR.branco + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:12px;">'
+      + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;"><tr><td style="background:' + COR.breu + ';padding:16px 18px;">'
+      + '<div style="' + FONTE + 'font-size:20px;line-height:26px;font-weight:bold;color:' + COR.verde + ';">Relatório do dia</div>'
+      + '<div style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.branco + ';">Ontem, ' + esc(dia) + '</div></td></tr>'
+      + secoes.map(function (s) {
+        return secao(s[1], erros[s[0]] ? paragrafo('Não calculado: ' + esc(erros[s[0]])) : corpos[s[0]] || nenhum());
+      }).join('')
+      + '</table></td></tr></table></body></html>';
+    return { assunto: 'Relatório do dia - ' + dia + ' (ontem)', html: html };
+  }
+
   var api = {
     diaDeTexto: diaDeTexto, periodos: periodos, servicoAgendado: servicoAgendado, conversas: conversas,
     blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia,
-    mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana
+    mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana, montarEmail: montarEmail, dinheiro: dinheiro
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SGRelatorioDiario = api;
