@@ -45,7 +45,7 @@ Entrega: e-mail HTML todo dia às 7h, "ontem" = dia anterior em Belém, inclusiv
 
 ---
 
-### Tarefa 1: tirar a contagem de conversas e propostas para um módulo puro
+### Task 1: tirar a contagem de conversas e propostas para um módulo puro
 
 **Arquivos:**
 - Criar: `js/funil-contagem.js`
@@ -104,7 +104,7 @@ git add js/funil-contagem.js js/sg-auth.js index.html tests/funil-contagem.test.
 git commit -m "refactor(funil): contagem de conversas e propostas num módulo puro, para o relatório diário no Apps Script usar a mesma regra das telas"
 ```
 
-### Tarefa 2: regras dos itens 1, 2, 3, 5 e 6
+### Task 2: regras dos itens 1, 2, 3, 5 e 6
 
 **Arquivos:**
 - Criar: `js/relatorio-diario-regras.js`
@@ -168,7 +168,7 @@ git add js/relatorio-diario-regras.js tests/relatorio-diario-regras.test.js
 git commit -m "feat(relatorio): regras puras do relatório diário (serviço agendado, conversas, Black, vendas e propostas de ontem)"
 ```
 
-### Tarefa 3: perspectiva de gastos da semana (item 4)
+### Task 3: perspectiva de gastos da semana (item 4)
 
 **Arquivos:**
 - Alterar: `js/relatorio-diario-regras.js`
@@ -217,7 +217,7 @@ git add js/relatorio-diario-regras.js tests/relatorio-diario-regras.test.js
 git commit -m "feat(relatorio): perspectiva de gastos da semana pelo custo das vendas ligadas às OS executadas"
 ```
 
-### Tarefa 4: HTML do e-mail
+### Task 4: HTML do e-mail
 
 **Arquivos:**
 - Alterar: `js/relatorio-diario-regras.js`
@@ -259,7 +259,7 @@ git add js/relatorio-diario-regras.js tests/relatorio-diario-regras.test.js test
 git commit -m "feat(relatorio): e-mail HTML do relatório diário, com o texto aprovado pelo Felipe"
 ```
 
-### Tarefa 5: Apps Script, cópias literais e envio
+### Task 5: Apps Script, cópias literais e envio
 
 **Arquivos:**
 - Alterar: `legado/CODE GS.txt`, com uma seção nova `RELATÓRIO DIÁRIO` depois da seção do supervisor
@@ -295,7 +295,7 @@ git add "legado/CODE GS.txt" tests/relatorio-diario-gas.test.js
 git commit -m "feat(relatorio): envio diário por e-mail no Apps Script, com cópia literal das regras conferida por teste"
 ```
 
-### Tarefa 6: publicar, primeira rodada e gatilho (cada passo com ok literal do Felipe)
+### Task 6: publicar, primeira rodada e gatilho (cada passo com ok literal do Felipe)
 
 **Arquivos:** nenhum novo. Esta tarefa publica e confere.
 
