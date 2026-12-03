@@ -8748,23 +8748,55 @@ function relatorioDiarioGerar_(cfg, agoraMs) {
     }
   }
   function listar(colecao) { return ler(colecao, function () { return fsListar_(cfg, colecao); }); }
+  // Consulta que bate no limite pode estar truncada: melhor "Não calculado" que número errado.
+  function limitar(lista, colecao) {
+    if (lista.length === 5000) throw new Error(colecao + ': limite de 5000 atingido');
+    return lista;
+  }
 
   var funil = listar('funil'), pipelines = listar('funil_pipelines'), agendamentos = listar('agendamentos'), vendas = listar('vendas');
-  var clientes = listar('clientes'), vendedores = listar('vendedores'), custosVenda = listar('custos_venda'), custoRecorrente = listar('custo_recorrente');
+  var vendedores = listar('vendedores'), custosVenda = listar('custos_venda'), custoRecorrente = listar('custo_recorrente');
+  var servicos = listar('servicos');
 
   // Lembrete imediato só leva criadoEmMs; o agendado leva enviarEmMs. A consulta por criadoEmMs abre 1 h
   // antes da janela só para trazer candidatos; quem decide o dia de cada lembrete é a regra.
   var janela = R.janelaOntemMs(agoraMs);
   var notificacoes = ler('notificacoes', function () {
     var porId = {};
-    fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', janela.de, janela.ate, 5000)
-      .concat(fsConsultaFaixa_(cfg, 'notificacoes', 'criadoEmMs', janela.de - 3600000, janela.ate, 5000))
+    limitar(fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', janela.de, janela.ate, 5000), 'notificacoes')
+      .concat(limitar(fsConsultaFaixa_(cfg, 'notificacoes', 'criadoEmMs', janela.de - 3600000, janela.ate, 5000), 'notificacoes'))
       .forEach(function (n) { porId[n._id] = n; });
     return Object.keys(porId).map(function (k) { return porId[k]; });
   });
+  // Só quem interagiu entra: a regra do Black já exige respondeuEm ou tocouEm e filtra o modelo.
   var disparos = ler('disparos', function () {
-    return fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_2026_11', 5000)
-      .concat(fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_img_2026_11', 5000));
+    var porId = {};
+    limitar(fsConsultaFaixa_(cfg, 'disparos', 'respondeuEm', 1, 1e15, 5000), 'disparos')
+      .concat(limitar(fsConsultaFaixa_(cfg, 'disparos', 'tocouEm', 1, 1e15, 5000), 'disparos'))
+      .forEach(function (x) { porId[x._id] = x; });
+    return Object.keys(porId).map(function (k) { return porId[k]; });
+  });
+
+  // Só os clientes que o relatório usa: das OS, dos leads em Serviço Agendado e dos leads com disparo.
+  var idsCliente = {};
+  function marcar(id) { if (id) idsCliente[id] = true; }
+  var leadsComDisparo = {};
+  disparos.forEach(function (x) { if (x.idOportunidade) leadsComDisparo[x.idOportunidade] = true; });
+  agendamentos.forEach(function (a) { marcar(a.IdCliente); });
+  funil.forEach(function (d) {
+    var idLead = String(d._id || d.IdOportunidade || d.IdFunil || '');
+    if (normalizar(String(d.Etapa || '').trim()) === 'servico agendado' || leadsComDisparo[idLead]) marcar(d.IdCliente);
+  });
+  var clientes = ler('clientes', function () {
+    var ids = Object.keys(idsCliente);
+    if (!ids.length) return [];
+    var achados = fsBatchGet_(cfg, ids.map(function (id) { return 'clientes/' + id; }),
+      ['IdCliente', fsCampoMascara_('Vendedor Responsavel'), fsCampoMascara_('Nome Razao Social'), 'Nome']);
+    return Object.keys(achados).map(function (caminho) {
+      var c = achados[caminho];
+      if (!c.IdCliente) c.IdCliente = caminho.split('/').pop();
+      return c;
+    });
   });
 
   var hoje = F.diaBelem(agoraMs);
@@ -8799,13 +8831,29 @@ function relatorioDiarioGerar_(cfg, agoraMs) {
   secao('black', function () {
     return R.blackSemVenda({ leads: leads, disparos: disparos, vendas: vendas, etapasGanho: etapasGanho });
   });
+  var mediasGastos = null;
   secao('gastos', function () {
     var base = { agendamentos: agendamentos, vendas: vendas, clientes: clientes, custosVenda: custosVenda, hoje: hoje };
     var medias = R.mediaCustoPorServico(Object.assign({}, base, { ate: periodos.semanaAnterior.ate, dias: 90 }));
+    mediasGastos = medias;
     return R.gastosSemana(Object.assign({}, base, { custoRecorrente: custoRecorrente, periodos: periodos, medias: medias }));
   });
   secao('vendas', function () { return R.vendasDoDia({ vendas: vendas, ontem: periodos.ontem }); });
   secao('propostas', function () { return R.propostasDoDia({ leads: leads, ontem: periodos.ontem }); });
+
+  if (rel.gastos && mediasGastos) {
+    var nomeServico = {};
+    servicos.forEach(function (sv) { nomeServico[sv.IdServico] = sv['Nome Servico'] || ''; });
+    var itens = Object.keys(mediasGastos).map(function (k) {
+      return { nome: nomeServico[k] || k, media: mediasGastos[k].media, amostra: mediasGastos[k].amostra };
+    }).sort(function (a, b) { return b.amostra - a.amostra; });
+    var escolhidos = itens.slice(0, 3).concat(itens.slice(3).filter(function (i) { return normalizar(i.nome).indexOf('vistoria') !== -1; }));
+    if (escolhidos.length) {
+      console.log('Média de custo por serviço (90 dias): ' + escolhidos.map(function (i) {
+        return i.nome + ' R$ ' + Number(i.media).toFixed(2) + ' (' + i.amostra + ' OS)';
+      }).join('; '));
+    }
+  }
 
   var total = 0;
   Object.keys(leituras).forEach(function (k) { total += leituras[k]; });

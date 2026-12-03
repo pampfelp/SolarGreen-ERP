@@ -59,6 +59,68 @@ assert.ok(gerar.includes('String(d._id || d.IdOportunidade || d.IdFunil')&&gerar
 // teste sem argumento usa o usuário ativo
 assert.ok(teste.includes('email || Session.getActiveUser().getEmail()'));
 
+// Leituras do relatório: roda relatorioDiarioGerar_ na vm com o Firestore trocado por stubs.
+const mascara=trecho('function fsCampoMascara_(','// Devolve false');
+const AGORA=Date.UTC(2026,11,3,11); // 08h de 03/12 em Belém
+const BLACK='black_plantao_solar_2026_11';
+const lead=(id,cli,etapa)=>({_id:id,IdCliente:cli,IdVendedor:'v1',Etapa:etapa,Pipeline:'p1',DataCriacao:'2026-11-20',NomeCliente:'Lead '+cli});
+const disp=(id,opp,extra)=>Object.assign({_id:id,modelo:BLACK,idOportunidade:opp,enviadoEm:Date.UTC(2026,10,25),respondeuEm:Date.UTC(2026,11,2,15)},extra||{});
+function rodar(o){
+  const ctx=vm.createContext({});
+  ARQUIVOS.forEach(nome=>vm.runInContext(copias[nome],ctx,{filename:nome}));
+  const dados=Object.assign({
+    funil:[lead('LB','B','Serviço Agendado'),lead('LC','C','Proposta'),lead('LD','D','Proposta')],
+    agendamentos:[{IdAgendamento:'A1',IdCliente:'A',IdServico:'s1',Valor:400,'Status Agendamento':'Concluído','Data Inicio':'2026-11-25'},
+                  {IdAgendamento:'A2',IdCliente:'A',IdServico:'s1',Valor:400,'Status Agendamento':'Agendado','Data Inicio':'2026-12-10'}],
+    vendas:[{IdVenda:'V1',IdCliente:'A',IdServico:'s1',IdVendedor:'v1',DataVenda:'2026-11-26',Valor:400,OsVinculadas:['A1']}],
+    custos_venda:[{IdCusto:'k1',IdVenda:'V1',Valor:100,Status:'Pago',Data:'2026-11-27'}],
+    servicos:[{IdServico:'s1','Nome Servico':'Vistoria'}],
+    disparosResp:[disp('d1','LC')], disparosToque:[disp('d1','LC',{respondeuEm:undefined,tocouEm:Date.UTC(2026,11,2,16)})]
+  },o||{});
+  const reg={faixa:[],listar:[],batch:[],logs:[],consulta:[]};
+  ctx.console={log:m=>reg.logs.push(m)};
+  ctx.fsListar_=(cfg,c)=>{reg.listar.push(c);return dados[c]||[];};
+  ctx.fsConsulta_=(cfg,c,campo)=>{reg.consulta.push([c,campo]);return [];};
+  ctx.fsConsultaFaixa_=(cfg,c,campo)=>{reg.faixa.push([c,campo]);
+    if(c==='disparos')return campo==='respondeuEm'?dados.disparosResp:dados.disparosToque;
+    return [];};
+  ctx.fsBatchGet_=(cfg,caminhos,campos)=>{reg.batch.push({caminhos,campos});
+    const out={};caminhos.forEach(c=>{const id=c.split('/')[1];out[c]=id==='B'?{Nome:'Bia'}:{IdCliente:id,'Nome Razao Social':'Cli '+id};});return out;};
+  vm.runInContext(mascara+dep+gerar,ctx);
+  const r=ctx.relatorioDiarioGerar_({},AGORA);
+  return {rel:r.rel,leituras:r.leituras,reg};
+}
+
+let x=rodar();
+// disparos: duas consultas por faixa (respondeuEm e tocouEm), nunca por modelo
+assert.deepEqual(x.reg.faixa.filter(f=>f[0]==='disparos').map(f=>f[1]),['respondeuEm','tocouEm']);
+assert.equal(x.reg.consulta.length,0,'disparos não pode ser lido por fsConsulta_');
+assert.equal(x.leituras.disparos,1,'disparo repetido nas duas consultas conta uma vez');
+assert.equal(x.rel.black.length,1);
+// clientes: só A (OS), B (Serviço Agendado) e C (alvo de disparo); sem D, sem repetido, sem listar a coleção
+assert.equal(x.reg.batch.length,1);
+assert.deepEqual([...x.reg.batch[0].caminhos],['clientes/A','clientes/B','clientes/C']);
+assert.ok(!x.reg.listar.includes('clientes'));
+assert.deepEqual([...x.reg.batch[0].campos],['IdCliente','`Vendedor Responsavel`','`Nome Razao Social`','Nome']);
+assert.equal(x.leituras.clientes,3);
+assert.equal(x.rel.black[0].nome,'Cli C');
+// servicos entra no log das leituras
+assert.ok(x.reg.listar.includes('servicos')&&x.leituras.servicos===1);
+// log das médias com o nome do serviço
+assert.ok(x.reg.logs.includes('Média de custo por serviço (90 dias): Vistoria R$ 100.00 (1 OS)'),JSON.stringify(x.reg.logs));
+// sem ids: nada de Firestore para clientes
+x=rodar({funil:[],agendamentos:[],disparosResp:[],disparosToque:[]});
+assert.equal(x.reg.batch.length,0);
+assert.equal(x.leituras.clientes,0);
+// 5000 itens numa consulta de disparos: a seção vira erro em vez de sair truncada
+const cheio=Array.from({length:5000},(_,i)=>({_id:'z'+i}));
+x=rodar({disparosResp:cheio});
+assert.match(x.rel.erros.black,/limite/);
+x=rodar({disparosToque:cheio});
+assert.match(x.rel.erros.black,/limite/);
+// mesma proteção nas notificações
+assert.ok(gerar.includes("limitar(fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs'"));
+
 // Carga no GAS: global sem module, require nem window.
 const ctx=vm.createContext({});
 ARQUIVOS.forEach(nome=>vm.runInContext(copias[nome],ctx,{filename:nome}));
