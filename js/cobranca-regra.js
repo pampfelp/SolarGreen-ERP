@@ -293,4 +293,4 @@
     mesesParaValidar: mesesParaValidar, parcelasPelaTabela: parcelasPelaTabela };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SGCobrancaRegra = api;
-})(typeof window !== 'undefined' ? window : null);
+})(typeof window !== 'undefined' ? window : this);

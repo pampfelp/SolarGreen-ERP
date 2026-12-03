@@ -7792,6 +7792,1020 @@ function supervisorInstalarGatilho() {
   ScriptApp.newTrigger('supervisorVarrer').timeBased().everyMinutes(15).create();
 }
 
+// ════════════════════════════════════════════════════════════════════
+// RELATÓRIO DIÁRIO (2026-12-03)
+// E-mail das 7h (Belém) com serviço agendado, conversas, Black, gastos, vendas e propostas de ontem.
+// As regras moram em js/ e entram aqui em cópia literal, conferida por tests/relatorio-diario-gas.test.js.
+// Destinatários: propriedade RELATORIO_DIARIO_PARA. Rodar uma vez pelo editor: relatorioDiarioInstalarGatilho.
+// Para conferir sem mandar a todos: relatorioDiarioTeste('email').
+// ════════════════════════════════════════════════════════════════════
+
+// >>> cópia literal de js/funil-contagem.js >>>
+/**
+ * funil-contagem.js: contagem de conversas e propostas do funil, regra pura.
+ *
+ * Fica fora do sg-auth.js para o Apps Script (relatório diário) usar a mesma
+ * regra das telas de Vendas e Funil: o legado/CODE GS.txt leva uma cópia
+ * literal deste arquivo. Nada aqui toca em DOM, rede ou Firestore.
+ *
+ * Dia sempre de Belém (UTC-3, sem horário de verão), calculado pelo número,
+ * nunca pelo fuso da máquina que roda.
+ */
+(function (root) {
+  'use strict';
+
+  var ETAPAS_PROPOSTA_PADRAO = ['Negociação', 'Serviço Agendado', 'Ganho'];
+  var FUSO_BELEM_MS = -3 * 60 * 60 * 1000;
+
+  // AAAA-MM-DD do instante em Belém.
+  function diaBelem(ms) { return new Date(ms + FUSO_BELEM_MS).toISOString().slice(0, 10); }
+
+  /**
+   * Conversas/Propostas a partir da movimentação do funil — compartilhado
+   * entre Vendas e Funil (as duas telas mostram o mesmo widget "Taxas de
+   * conversão médias", cada uma com seu próprio filtro de período/
+   * vendedor, mas com a MESMA lógica de contagem por baixo).
+   *
+   * Corrigido em 2026-08-24 (achado pelo Felipe testando o funil de
+   * verdade): antes contava toda TRANSIÇÃO isolada como uma "conversa"
+   * nova — um lead que passa por Tentativa→Negociação→Retomar
+   * Contato→Ganho no MESMO DIA (uma sequência rápida durante uma única
+   * ligação/visita de verdade) inflava a contagem em várias "conversas"
+   * separadas, quando na prática foi 1 interação só. Regra corrigida:
+   * no máximo 1 conversa e 1 proposta por LEAD, por DIA — não por
+   * transição. `leads` já deve vir filtrado pra cohorte certa (mesmos
+   * leads que contam como "Novos Contatos" do período, ver funil-
+   * crm.md) — essa função só decide, dentro dessas transições, quantos
+   * dias-com-conversa/dias-com-proposta existem no total.
+   *
+   * Ajustado em 2026-08-24 (segunda rodada, o próprio Felipe percebeu):
+   * "Novo Lead" também NÃO é uma conversa — é só a entrada do lead no
+   * funil (criado por salvarLead), sem nenhuma interação de verdade
+   * ainda acontecer. Mesma razão de excluir "Tentativa de Contato":
+   * contar a etapa de entrada como se fosse conversa infla a taxa de
+   * conversão. ETAPAS_SEM_CONVERSA_ lista as duas.
+   *
+   * Ajustado em 2026-08-24 (terceira rodada, KPI clicável): além dos
+   * totais, agora também devolve `conversaLista`/`propostaLista` — um
+   * item por combinação lead+dia que contou (com leadId/dia/etapa) — pra
+   * quem chamou poder mostrar EXATAMENTE quais leads/clientes formam
+   * aquele número (ver SGListaModal). Não quebra quem só usava
+   * `.conversas`/`.propostas` (campos novos, não removeu nenhum antigo).
+   *
+   * Ajustado em 2026-10-13 (pedido do Felipe): dar "Perdido" no cliente
+   * também NÃO é conversa — é só o lead sendo encerrado no funil, sem
+   * interação nova. Entra em ETAPAS_SEM_CONVERSA_ junto com as outras duas.
+   * `etapasPerdido` (opcional) traz os nomes das etapas com Papel 'perdido'
+   * do pipeline em uso (Funil passa; Vendas/Dashboard não têm o pipeline à
+   * mão e ficam com o nome padrão 'Perdido'). Lead que teve conversa de
+   * verdade no mesmo dia (outra transição ou atividade) continua contando
+   * 1 conversa — o que sai é só a conversa criada pelo "Perdido" sozinho.
+   */
+  function calcularConversasPropostas(leads,from,to,etapasProposta,etapasPerdido){
+    var ETAPAS_SEM_CONVERSA_=['Novo Lead','Tentativa de Contato','Perdido'].concat(etapasPerdido||[]);
+    // Atividade de Conversa no WhatsApp/Ligação (2026-08-27, ver
+    // funil.js:registrarAtividadeFunil) também é uma conversa de verdade
+    // acontecendo, mesmo sem o lead mudar de etapa — achado real
+    // (2026-08-29, Felipe registrou várias e não via o número desse
+    // widget subir): esta função só olhava Transicoes, nunca Atividades,
+    // então logar a atividade não contava aqui (só afetava a ordem do
+    // Kanban/Lista). Mesma distinção já usada lá: Tentativa de Contato
+    // fica de fora, só as outras duas contam.
+    var TIPOS_ATIVIDADE_CONVERSA_=['Conversa no WhatsApp','Ligação'];
+    var conversaDias={},propostaDias={};
+    (leads||[]).forEach(function(f){
+      (f.transicoes||[]).forEach(function(t){
+        var dt=new Date(t.Em);
+        if(isNaN(dt))return;
+        var dk=diaBelem(dt.getTime());
+        if(from&&dk<from)return;
+        if(to&&dk>to)return;
+        var etapa=(t.Etapa||'').trim();
+        var chave=f.id+'|'+dk;
+        if(ETAPAS_SEM_CONVERSA_.indexOf(etapa)===-1)conversaDias[chave]={leadId:f.id,dia:dk,etapa:etapa};
+        if(etapasProposta.indexOf(etapa)!==-1)propostaDias[chave]={leadId:f.id,dia:dk,etapa:etapa};
+      });
+      (f.atividades||[]).forEach(function(a){
+        if(TIPOS_ATIVIDADE_CONVERSA_.indexOf(a.Tipo)===-1)return;
+        var dt=new Date(a.Em);
+        if(isNaN(dt))return;
+        var dk=diaBelem(dt.getTime());
+        if(from&&dk<from)return;
+        if(to&&dk>to)return;
+        var chave=f.id+'|'+dk;
+        if(!conversaDias[chave])conversaDias[chave]={leadId:f.id,dia:dk,etapa:a.Tipo};
+      });
+    });
+    var conversaLista=Object.keys(conversaDias).map(function(k){return conversaDias[k];});
+    var propostaLista=Object.keys(propostaDias).map(function(k){return propostaDias[k];});
+    return {conversas:conversaLista.length, propostas:propostaLista.length, conversaLista:conversaLista, propostaLista:propostaLista};
+  }
+
+  var api = {
+    ETAPAS_PROPOSTA_PADRAO: ETAPAS_PROPOSTA_PADRAO,
+    diaBelem: diaBelem,
+    calcularConversasPropostas: calcularConversasPropostas
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.SGFunilContagem = api;
+})(typeof window !== 'undefined' ? window : this);
+// <<< fim da cópia de js/funil-contagem.js <<<
+
+// >>> cópia literal de js/cobranca-regra.js >>>
+/**
+ * cobranca-regra.js: regra pura da sub-aba Cobrança, na tela de Vendas (2026-10-30).
+ *
+ * Serviço executado (OS concluída) às vezes fica sem venda registrada. Aqui entra
+ * a lista de OS, de vendas e de clientes, e sai uma linha por OS concluída dizendo
+ * quanto já foi pago e em que situação ela está. Nada aqui toca em DOM, rede ou
+ * Firestore: entra dado, sai resultado (testado em tests/cobranca-regra.test.js).
+ */
+(function (root) {
+  'use strict';
+
+  var DIA_MS = 86400000;
+
+  // Minúsculo e sem acento, para "Concluído" e "concluido" valerem o mesmo.
+  function normalizar(s) {
+    return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  }
+
+  // Aceita número, "1234.5" e "1.234,50". Vazio ou inválido vira 0.
+  function numero(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    var s = String(v == null ? '' : v).trim().replace(/R\$\s?/g, '');
+    if (!s) return 0;
+    if (s.indexOf(',') !== -1) s = s.replace(/\./g, '').replace(',', '.');
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  // Data LOCAL: new Date('2026-10-05') seria UTC e, no Brasil, viraria o dia 04.
+  function parseData(v) {
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate());
+    if (!v) return null;
+    var str = String(v).trim();
+    var br = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (br) return new Date(parseInt(br[3], 10), parseInt(br[2], 10) - 1, parseInt(br[1], 10));
+    var iso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
+    var d = new Date(str);
+    return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+
+  function arredondar(n) { return Math.round(n * 100) / 100; }
+
+  function osDaVenda(v) { return Array.isArray(v.OsVinculadas) ? v.OsVinculadas : null; }
+
+  function classificar(dados) {
+    dados = dados || {};
+    var agendamentos = dados.agendamentos || [];
+    var vendas = dados.vendas || [];
+    var clientes = dados.clientes || [];
+    var hoje = parseData(dados.hoje || new Date());
+
+    var vendedorDoCliente = {};
+    clientes.forEach(function (c) { if (c.IdCliente) vendedorDoCliente[c.IdCliente] = c['Vendedor Responsavel'] || ''; });
+
+    // Só OS concluída entra.
+    var linhas = [];
+    agendamentos.forEach(function (a) {
+      if (normalizar(a['Status Agendamento']) !== 'concluido') return;
+      var valor = numero(a.Valor);
+      var data = parseData(a['Data Inicio']);
+      var situacao = '';
+      // 0,01 é a marca de "não cobrar"; vazio, inválido e 0 são "valor não definido".
+      if (valor <= 0) situacao = 'sem_valor';
+      else if (valor < 1) situacao = 'sem_cobranca';
+      linhas.push({
+        idAgendamento: a.IdAgendamento, idCliente: a.IdCliente, idServico: a.IdServico,
+        idVendedorResp: vendedorDoCliente[a.IdCliente] || '',
+        data: data, dias: data && hoje ? Math.round((hoje.getTime() - data.getTime()) / DIA_MS) : 0,
+        valor: valor, pago: 0, saldo: 0, situacao: situacao,
+        vendasLigadas: [], candidatas: [],
+        ajuste: a.CobrancaAjuste && a.CobrancaAjuste.Tipo ? a.CobrancaAjuste : null
+      });
+    });
+    var porOS = {};
+    linhas.forEach(function (l) { porOS[l.idAgendamento] = l; });
+
+    // Vínculo explícito: a decisão está gravada na venda.
+    vendas.forEach(function (v) {
+      var ids = osDaVenda(v);
+      if (!ids || !ids.length) return;
+      var valorVenda = numero(v.Valor);
+      ids.forEach(function (id) {
+        var l = porOS[id];
+        if (!l) return;
+        // Venda de uma OS só aplica o valor inteiro (soma parciais). Venda de várias
+        // (plano anual) quita cada OS ligada por inteiro.
+        var aplicado = ids.length === 1 ? valorVenda : l.valor;
+        l.vendasLigadas.push({ idVenda: v.IdVenda, valorAplicado: aplicado, automatico: false });
+      });
+    });
+
+    // Vínculo automático, só para histórico: vendas SEM o campo (nunca decididas) e OS
+    // com valor que ainda não têm vínculo. Liga só quando o par é único dos dois lados.
+    var vendasAntigas = vendas.filter(function (v) { return !osDaVenda(v); });
+    var elegiveis = linhas.filter(function (l) { return l.valor >= 1 && !l.vendasLigadas.length; });
+    // Índices por cliente+serviço: a lista de vendas pode passar de milhares.
+    var vendasPorPar = {}, vendasPorCliente = {}, osPorPar = {};
+    function chave(cliente, servico) { return cliente + '|' + servico; }
+    vendasAntigas.forEach(function (v) {
+      var k = chave(v.IdCliente, v.IdServico);
+      (vendasPorPar[k] = vendasPorPar[k] || []).push(v);
+      (vendasPorCliente[v.IdCliente] = vendasPorCliente[v.IdCliente] || []).push(v);
+    });
+    // A OS sem valor também disputa a venda: sem ela na conta, a venda de maio do
+    // Marcos ligou sozinha na vistoria de setembro, quando era da vistoria de maio
+    // (caso real, 30/10/2026).
+    linhas.forEach(function (l) {
+      if (l.situacao === 'sem_cobranca' || l.vendasLigadas.length) return;
+      var k = chave(l.idCliente, l.idServico);
+      osPorPar[k] = (osPorPar[k] || 0) + 1;
+    });
+    var candDaOS = {};
+    var automaticas = {}; // idVenda -> true, para essas vendas não aparecerem como candidatas de outra OS
+    elegiveis.forEach(function (l) {
+      var k = chave(l.idCliente, l.idServico);
+      var cv = vendasPorPar[k] || [];
+      candDaOS[l.idAgendamento] = cv;
+      if (cv.length !== 1 || osPorPar[k] !== 1) return;
+      l.vendasLigadas.push({ idVenda: cv[0].IdVenda, valorAplicado: numero(cv[0].Valor), automatico: true });
+      automaticas[cv[0].IdVenda] = true;
+    });
+
+    linhas.forEach(function (l) {
+      var pago = 0;
+      l.vendasLigadas.forEach(function (x) { pago += x.valorAplicado; });
+      l.pago = arredondar(pago);
+      l.saldo = arredondar(Math.max(l.valor - l.pago, 0));
+
+      if (l.situacao === 'sem_cobranca') return;
+
+      if (l.situacao === 'sem_valor') {
+        // Candidatas para "Definir valor": mesmo cliente, venda ainda não decidida.
+        // Mesmo serviço primeiro, depois a mais antiga.
+        l.candidatas = (vendasPorCliente[l.idCliente] || []).filter(function (v) {
+          return !automaticas[v.IdVenda];
+        }).sort(function (a, b) {
+          var sa = a.IdServico === l.idServico ? 0 : 1, sb = b.IdServico === l.idServico ? 0 : 1;
+          if (sa !== sb) return sa - sb;
+          return String(a.DataVenda || '').localeCompare(String(b.DataVenda || ''));
+        }).map(function (v) { return v.IdVenda; });
+        return;
+      }
+
+      if (!l.vendasLigadas.length) {
+        l.candidatas = (candDaOS[l.idAgendamento] || []).map(function (v) { return v.IdVenda; });
+      }
+      if (l.pago >= l.valor) l.situacao = 'quitada';
+      else if (!l.vendasLigadas.length && l.candidatas.length) l.situacao = 'a_conferir';
+      else if (l.pago === 0) l.situacao = 'em_aberto';
+      else if (l.ajuste && l.ajuste.Tipo === 'Desconto') l.situacao = 'quitada';
+      else if (l.ajuste && l.ajuste.Tipo === 'Parcial') l.situacao = 'em_aberto';
+      else l.situacao = 'diferenca';
+    });
+
+    return linhas;
+  }
+
+  // Filtro de situação da tela (pedido do Felipe, 2026-10-31). "Valor não definido"
+  // fica fora de Pendentes, numa opção própria, para ser visto com calma.
+  var GRUPOS = {
+    pendentes: ['a_conferir', 'em_aberto', 'diferenca'],
+    concluidos: ['quitada'],
+    sem_valor: ['sem_valor']
+  };
+
+  // KPIs da tela. A tela passa só as linhas já filtradas (situação e período inclusive).
+  function resumo(linhas) {
+    var r = { emAberto: { valor: 0, qtd: 0 }, diferencas: { valor: 0, qtd: 0 }, quitado: { valor: 0, qtd: 0 }, desconto: { valor: 0, qtd: 0 } };
+    (linhas || []).forEach(function (l) {
+      if (GRUPOS.pendentes.indexOf(l.situacao) !== -1) {
+        r.emAberto.valor += l.saldo;
+        r.emAberto.qtd++;
+      }
+      // Só a diferença entre o valor da OS e o que foi pago.
+      if (l.situacao === 'diferenca') {
+        r.diferencas.valor += l.valor - l.pago;
+        r.diferencas.qtd++;
+      }
+      if (l.situacao === 'quitada') {
+        r.quitado.valor += l.pago;
+        r.quitado.qtd++;
+        // O desconto vale pelo que falta hoje, não pelo que foi gravado no ajuste:
+        // uma venda ligada depois pode ter coberto parte dele.
+        if (l.ajuste && l.ajuste.Tipo === 'Desconto' && l.pago < l.valor) {
+          r.desconto.valor += l.valor - l.pago;
+          r.desconto.qtd++;
+        }
+      }
+    });
+    ['emAberto', 'diferencas', 'quitado', 'desconto'].forEach(function (k) { r[k].valor = arredondar(r[k].valor); });
+    return r;
+  }
+
+  // ── Mensagens de cobrança pelo WhatsApp (textos aprovados pelo Felipe em 02/11/2026) ──
+  // Saem do WhatsApp de atendimento pela mão do vendedor, então o link vai no
+  // próprio texto ("pelo link abaixo") em vez de botão.
+  var TEXTOS = {
+    inicio: 'Olá, {nome}! Aqui é da Solar Green. O serviço de {servico} do dia {data} foi concluído, e a ordem de serviço foi enviada para assinatura no seu e-mail. O valor é {valor} e você pode pagar por Pix ou cartão pelo link abaixo:\n{link}',
+    '8h': 'Bom dia, {nome}! Passando para lembrar do pagamento de {valor}, referente ao serviço de {servico} do dia {data}. É só tocar no link abaixo para pagar por Pix ou cartão:\n{link}',
+    '15h': 'Olá, {nome}. O pagamento do serviço de {servico}, no valor de {valor}, ainda consta em aberto no nosso sistema. O link está abaixo. Se você já pagou, pode desconsiderar esta mensagem.\n{link}',
+    '18h': '{nome}, antes de encerrar o dia: o valor de {valor} do serviço de {servico} continua pendente. Você pode pagar agora pelo link abaixo. Qualquer dúvida, é só responder aqui.\n{link}',
+    parcial: 'Olá, {nome}. Recebemos {pago} do serviço de {servico}, obrigado! Ficou um saldo de {valor}, que você pode pagar pelo link abaixo:\n{link}',
+    obrigado: '{nome}, recebemos o seu pagamento. Muito obrigado pela confiança na Solar Green! Qualquer coisa que precisar da sua usina, é só chamar aqui.'
+  };
+
+  function dinheiroBR(n) {
+    return 'R$ ' + (Math.round(numero(n) * 100) / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  // dados: {nome, servico, data (Date), valor, pago, link}. Usa só o primeiro nome.
+  function montarTexto(tipo, dados) {
+    var d = dados || {};
+    var data = d.data instanceof Date ? ('0' + d.data.getDate()).slice(-2) + '/' + ('0' + (d.data.getMonth() + 1)).slice(-2) : '';
+    var nome = String(d.nome || '').trim().split(/\s+/)[0] || '';
+    nome = nome ? nome.charAt(0).toUpperCase() + nome.slice(1).toLowerCase() : '';
+    var trocas = { nome: nome, servico: String(d.servico || '').toLowerCase(), data: data, valor: dinheiroBR(d.valor), pago: dinheiroBR(d.pago), link: d.link || '' };
+    return String(TEXTOS[tipo] || '').replace(/\{(\w+)\}/g, function (m, k) { return trocas.hasOwnProperty(k) ? trocas[k] : m; });
+  }
+
+  // Texto do envio feito à mão, pela hora: os mesmos horários do lembrete automático
+  // (semana 8h, 15h e 18h; sábado 8h e 12h, que usa o texto das 15h).
+  function tipoPelaHora(agora) {
+    var h = agora.getHours(), dia = agora.getDay();
+    if (dia === 6) return h < 12 ? '8h' : '15h';
+    return h < 15 ? '8h' : (h < 18 ? '15h' : '18h');
+  }
+
+  // Telefone do cadastro para o wa.me: só dígitos, com 55 na frente.
+  function telefoneWhatsApp(tel) {
+    var t = String(tel || '').replace(/\D/g, '');
+    if (t.length === 10 || t.length === 11) t = '55' + t;
+    return /^55\d{10,11}$/.test(t) ? t : '';
+  }
+
+  // ── Mensalidade dos planos (2026-11-03) ──
+  // Mesma regra do Apps Script (cobrancaPlanoEntra_ e cobrancaPlanoVencimento_):
+  // plano Ativo, Mensal, marcado para cobrança e com valor; vence no dia da data
+  // de assinatura (sem data, dia 10).
+  var DIA_PLANO_PADRAO = 10;
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function planoEntra(p) {
+    return p.CobrancaMensal === true && normalizar(p.Status) === 'ativo' && normalizar(p.TipoAssinatura) === 'mensal' && numero(p.Valor) >= 1;
+  }
+  function diaVencimentoPlano(p) {
+    var m = /^(\d{1,2})\//.exec(String(p.DataAssinatura || ''));
+    return m ? Number(m[1]) : DIA_PLANO_PADRAO;
+  }
+  function nomeMeses(meses) {
+    var nomes = (meses || []).map(function (m) { return MESES[Number(String(m).slice(5, 7)) - 1]; });
+    return nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1] : (nomes[0] || '');
+  }
+  // Meses que "Validar pagamento" quita: os em aberto ou, sem nenhum, o próximo
+  // ainda não posto em cobrança (corrente, ou o seguinte ao último). Mesma regra
+  // do Apps Script (cobrancaPlanoProximoMes_).
+  function mesesParaValidar(p, hoje) {
+    var cm = p.CobrancaMes || {};
+    if (cm.Ativa === true && Array.isArray(cm.Meses) && cm.Meses.length) return cm.Meses.slice();
+    var mes = hoje.getFullYear() + '-' + ('0' + (hoje.getMonth() + 1)).slice(-2);
+    var ultimo = String(p.CobrancaUltimoMes || '');
+    if (ultimo < mes) return [mes];
+    var a = Number(ultimo.slice(0, 4)), m = Number(ultimo.slice(5, 7)) + 1;
+    if (m > 12) { m = 1; a++; }
+    return [a + '-' + ('0' + m).slice(-2)];
+  }
+
+  // Parcelas sem juros que a Solar Green assume pela tabela (Apps Script,
+  // COBRANCA_PARCELAS e cobrancaParcelasAssumidas_): só para mostrar na tela.
+  var PARCELAS = [[0, 1], [100.01, 2], [150.01, 3], [400.01, 5], [800.01, 6], [1000.01, 8], [1500.01, 9], [2000.01, 10]];
+  function parcelasPelaTabela(valor) {
+    var n = 1;
+    PARCELAS.forEach(function (f) { if (valor >= f[0]) n = f[1]; });
+    return valor < 400 ? Math.min(n, 2) : n;
+  }
+
+  // Situação do plano para a tela. hoje: Date local.
+  //   em_aberto  meses na cobrança (total e nomes)
+  //   pago       o mês corrente já foi cobrado e pago
+  //   aguardando o mês corrente ainda não venceu (ou foi pulado ao marcar)
+  function situacaoPlano(p, hoje) {
+    var cm = p.CobrancaMes || {};
+    var mes = hoje.getFullYear() + '-' + ('0' + (hoje.getMonth() + 1)).slice(-2);
+    if (cm.Ativa === true && Array.isArray(cm.Meses) && cm.Meses.length) {
+      return { situacao: 'em_aberto', meses: cm.Meses.slice(), nomes: nomeMeses(cm.Meses), valor: numero(cm.Valor) || numero(p.Valor) * cm.Meses.length };
+    }
+    if (String(p.CobrancaUltimoMes || '') >= mes && cm.PagoEm) return { situacao: 'pago', meses: [], nomes: '', valor: 0 };
+    return { situacao: 'aguardando', meses: [], nomes: '', valor: 0 };
+  }
+
+  var api = { normalizar: normalizar, numero: numero, parseData: parseData, classificar: classificar, GRUPOS: GRUPOS, resumo: resumo,
+    TEXTOS: TEXTOS, montarTexto: montarTexto, tipoPelaHora: tipoPelaHora, telefoneWhatsApp: telefoneWhatsApp,
+    planoEntra: planoEntra, diaVencimentoPlano: diaVencimentoPlano, nomeMeses: nomeMeses, situacaoPlano: situacaoPlano,
+    mesesParaValidar: mesesParaValidar, parcelasPelaTabela: parcelasPelaTabela };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.SGCobrancaRegra = api;
+})(typeof window !== 'undefined' ? window : this);
+// <<< fim da cópia de js/cobranca-regra.js <<<
+
+// >>> cópia literal de js/relatorio-diario-regras.js >>>
+/**
+ * relatorio-diario-regras.js: regras puras do relatório diário por e-mail.
+ *
+ * Serviço Agendado, conversas por vendedor, Black sem venda, vendas e
+ * propostas de ontem. Nada aqui toca em DOM, rede ou Firestore: entra dado,
+ * sai resultado. O Apps Script leva uma cópia literal deste arquivo no
+ * legado/CODE GS.txt; por isso as duas dependências (funil-contagem.js e
+ * cobranca-regra.js) vêm por require no Node e pelo root fora dele.
+ *
+ * Dia sempre de Belém (UTC-3, sem horário de verão), calculado pelo número,
+ * nunca pelo fuso da máquina. Datas em texto viram dia só por manipulação do
+ * texto, nunca por Date.
+ */
+(function (root) {
+  'use strict';
+
+  var noNode = typeof module !== 'undefined' && module.exports && typeof require === 'function';
+  var Funil = noNode ? require('./funil-contagem.js') : root.SGFunilContagem;
+  var Cobranca = noNode ? require('./cobranca-regra.js') : root.SGCobrancaRegra;
+
+  var FUSO_BELEM_MS = -3 * 60 * 60 * 1000;
+  var DIA_MS = 24 * 60 * 60 * 1000;
+  var CLIENTE_SOCIOS = 'da6dbd89';
+  var ETAPA_AGENDADO = 'Serviço Agendado';
+  var TIPOS_LEMBRETE = ['supervisor_contato', 'supervisor_lembrete'];
+  var MODELOS_BLACK = ['black_plantao_solar_2026_11', 'black_plantao_solar_img_2026_11'];
+
+  var normalizar = Cobranca.normalizar;
+
+  // 'dd/mm/aaaa', 'aaaa-mm-dd' ou 'aaaa-mm-ddThh...' -> 'AAAA-MM-DD'; outro texto -> ''.
+  function diaDeTexto(s) {
+    var t = String(s == null ? '' : s).trim();
+    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+    if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+    return m ? t.slice(0, 10) : '';
+  }
+
+  // Campo de tempo (ms) que pode faltar no doc: só vale número finito e positivo.
+  function tempoOk(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
+
+  function somaDias(dia, n) {
+    var p = dia.split('-');
+    return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) + n * DIA_MS).toISOString().slice(0, 10);
+  }
+
+  // Semana de segunda a domingo (Belém) que contém hoje; domingo ainda é a semana que termina nele.
+  function periodos(agoraMs) {
+    var hoje = Funil.diaBelem(agoraMs);
+    var p = hoje.split('-');
+    var dow = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay(); // 0 = domingo
+    var de = somaDias(hoje, -((dow + 6) % 7));
+    return {
+      ontem: somaDias(hoje, -1),
+      semana: { de: de, ate: somaDias(de, 6) },
+      semanaAnterior: { de: somaDias(de, -7), ate: somaDias(de, -1) }
+    };
+  }
+
+  function porOrdem(pipelines) {
+    return (pipelines || []).slice().sort(function (a, b) { return (a.Ordem || 0) - (b.Ordem || 0); });
+  }
+
+  // ── Item 1: Serviço Agendado ────────────────────────────────────────────
+  function servicoAgendado(d) {
+    var pipelines = d.pipelines || [];
+    var idsComercial = pipelines.filter(function (p) { return normalizar(p.Nome) === 'comercial'; })
+      .map(function (p) { return String(p.IdPipeline); });
+    var primeiro = String((porOrdem(pipelines)[0] || {}).IdPipeline || '');
+
+    var linhas = {};
+    Cobranca.classificar({ agendamentos: d.agendamentos || [], vendas: d.vendas || [], clientes: d.clientes || [], hoje: d.hoje })
+      .forEach(function (l) { linhas[l.idAgendamento] = l; });
+
+    var res = { total: 0, emAgenda: 0, semOs: [],
+      concluidas: { quitada: [], semPagamento: [], aConferir: [], semValor: [] } };
+    var grupoDaSituacao = { quitada: 'quitada', em_aberto: 'semPagamento', a_conferir: 'aConferir',
+      diferenca: 'aConferir', sem_valor: 'semValor', sem_cobranca: 'semValor' };
+
+    (d.leads || []).forEach(function (lead) {
+      if (lead.etapa !== ETAPA_AGENDADO) return;
+      if (idsComercial.indexOf(String(lead.pipeline || primeiro)) === -1) return;
+      res.total++;
+
+      // Última entrada na etapa; sem transição, a criação do lead; sem nenhuma, todas as OS valem.
+      var maior = '';
+      (lead.transicoes || []).forEach(function (t) {
+        if (t.Etapa === ETAPA_AGENDADO && t.Em && (!maior || new Date(t.Em).getTime() > new Date(maior).getTime())) maior = t.Em;
+      });
+      var desde = maior ? Funil.diaBelem(new Date(maior).getTime()) : diaDeTexto(lead.dataCriacao);
+
+      var validas = (d.agendamentos || []).filter(function (a) {
+        return a.IdCliente === lead.idCliente && normalizar(a['Status Agendamento']) !== 'cancelado'
+          && (!desde || diaDeTexto(a['Data Inicio']) >= desde);
+      });
+      var item = { idLead: lead.id, idCliente: lead.idCliente, nome: lead.nome, idVendedor: lead.idVendedor };
+
+      var emAgenda = validas.some(function (a) {
+        var s = normalizar(a['Status Agendamento']);
+        return s === 'agendado' || s === 'em andamento';
+      });
+      if (emAgenda) { res.emAgenda++; return; }
+      var ultima = null;
+      validas.forEach(function (a) {
+        if (!ultima || diaDeTexto(a['Data Inicio']) >= diaDeTexto(ultima['Data Inicio'])) ultima = a;
+      });
+      var linha = ultima && normalizar(ultima['Status Agendamento']) === 'concluido' ? linhas[ultima.IdAgendamento] : null;
+      if (linha) res.concluidas[grupoDaSituacao[linha.situacao] || 'aConferir'].push(item);
+      else res.semOs.push(item);
+    });
+    return res;
+  }
+
+  // ── Item 2: conversas e lembretes por vendedor ──────────────────────────
+  function conversas(d) {
+    var ontem = d.ontem;
+    var tecnicos = {}, nomes = {};
+    (d.vendedores || []).forEach(function (v) {
+      nomes[v.IdVendedor] = v.Nome || '';
+      if (normalizar(v.Tipo) === 'tecnico') tecnicos[v.IdVendedor] = true;
+    });
+
+    var leadsDoDia = {};
+    var porLead = {};
+    (d.leads || []).forEach(function (l) { porLead[l.id] = l; });
+    Funil.calcularConversasPropostas(d.leads || [], ontem, ontem, Funil.ETAPAS_PROPOSTA_PADRAO)
+      .conversaLista.forEach(function (c) { leadsDoDia[c.leadId] = true; });
+
+    var porVend = {};
+    function linha(id) {
+      return porVend[id] || (porVend[id] = { idVendedor: id, nome: nomes[id] || '', clientes: 0, lembretes: 0, lembretesComConversa: 0 });
+    }
+    Object.keys(leadsDoDia).forEach(function (id) {
+      var idV = porLead[id].idVendedor;
+      if (!tecnicos[idV]) linha(idV).clientes++;
+    });
+    (d.notificacoes || []).forEach(function (n) {
+      if (TIPOS_LEMBRETE.indexOf(n.tipo) === -1 || !tempoOk(n.enviarEmMs) || Funil.diaBelem(n.enviarEmMs) !== ontem) return;
+      var idLead = String(n._id || '').split(':')[1];
+      (n.para || []).forEach(function (idV) {
+        if (tecnicos[idV]) return;
+        var l = linha(idV);
+        l.lembretes++;
+        if (leadsDoDia[idLead]) l.lembretesComConversa++;
+      });
+    });
+    return Object.keys(porVend).map(function (k) { return porVend[k]; })
+      .filter(function (l) { return l.clientes > 0 || l.lembretes > 0; })
+      .sort(function (a, b) { return b.clientes - a.clientes; });
+  }
+
+  // ── Item 3: Black que respondeu e ainda não fechou ──────────────────────
+  function blackSemVenda(d) {
+    var porLead = {};
+    (d.leads || []).forEach(function (l) { porLead[l.id] = l; });
+    var ganho = d.etapasGanho || [];
+    var achados = {}, ordem = [];
+
+    (d.disparos || []).forEach(function (x) {
+      if (MODELOS_BLACK.indexOf(x.modelo) === -1 || !x.idOportunidade) return;
+      var tempos = [x.respondeuEm, x.tocouEm].filter(tempoOk);
+      var envio = x.enviadoEm || x.criadoEm;
+      if (!tempos.length || !tempoOk(envio)) return;
+      var lead = porLead[x.idOportunidade];
+      if (!lead) return;
+      var dia = Funil.diaBelem(envio);
+      var inter = Funil.diaBelem(Math.min.apply(null, tempos));
+      var a = achados[lead.id];
+      if (!a) { achados[lead.id] = { lead: lead, dia: dia, interagiuEm: inter }; ordem.push(lead.id); return; }
+      if (dia < a.dia) a.dia = dia;
+      if (inter < a.interagiuEm) a.interagiuEm = inter;
+    });
+
+    return ordem.map(function (id) { return achados[id]; }).filter(function (a) {
+      if (ganho.indexOf(a.lead.etapa) !== -1) return false;
+      return !(d.vendas || []).some(function (v) {
+        return v.IdCliente === a.lead.idCliente && diaDeTexto(v.DataVenda) >= a.dia;
+      });
+    }).map(function (a) {
+      var l = a.lead;
+      return { idLead: l.id, idCliente: l.idCliente, nome: l.nome, idVendedor: l.idVendedor, etapa: l.etapa, interagiuEm: a.interagiuEm };
+    });
+  }
+
+  // ── Item 5: vendas de ontem ─────────────────────────────────────────────
+  function vendasDoDia(d) {
+    var res = { quantidade: 0, valor: 0, porVendedor: {} };
+    (d.vendas || []).forEach(function (v) {
+      if (v.IdCliente === CLIENTE_SOCIOS || diaDeTexto(v.DataVenda) !== d.ontem) return;
+      var valor = Cobranca.numero(v.Valor);
+      var pv = res.porVendedor[v.IdVendedor] || (res.porVendedor[v.IdVendedor] = { quantidade: 0, valor: 0 });
+      res.quantidade++; res.valor += valor;
+      pv.quantidade++; pv.valor += valor;
+    });
+    return res;
+  }
+
+  // ── Item 6: propostas de ontem ──────────────────────────────────────────
+  function propostasDoDia(d) {
+    var porLead = {};
+    (d.leads || []).forEach(function (l) { porLead[l.id] = l; });
+    var res = { quantidade: 0, porVendedor: {} };
+    Funil.calcularConversasPropostas(d.leads || [], d.ontem, d.ontem, Funil.ETAPAS_PROPOSTA_PADRAO)
+      .propostaLista.forEach(function (p) {
+        var l = porLead[p.leadId];
+        if (l.idCliente === CLIENTE_SOCIOS) return;
+        res.quantidade++;
+        res.porVendedor[l.idVendedor] = (res.porVendedor[l.idVendedor] || 0) + 1;
+      });
+    return res;
+  }
+
+  // ── Item 4: gastos da semana ────────────────────────────────────────────
+  function centavos(n) { return Math.round(n * 100) / 100; }
+
+  function custosPorVenda(custosVenda) {
+    var m = {};
+    (custosVenda || []).forEach(function (c) { (m[c.IdVenda] || (m[c.IdVenda] = [])).push(c); });
+    return m;
+  }
+
+  // Dados em comum: linhas das OS concluídas (com o vínculo de classificar), OS por id e OS ligadas por venda.
+  function baseGastos(d) {
+    var ags = {};
+    (d.agendamentos || []).forEach(function (a) { ags[a.IdAgendamento] = a; });
+    var linhas = Cobranca.classificar({ agendamentos: d.agendamentos || [], vendas: d.vendas || [], clientes: d.clientes || [], hoje: d.hoje });
+    var ligadas = {};
+    linhas.forEach(function (l) {
+      l.vendasLigadas.forEach(function (x) { ligadas[x.idVenda] = (ligadas[x.idVenda] || 0) + 1; });
+    });
+    return { ags: ags, linhas: linhas, ligadas: ligadas, custos: custosPorVenda(d.custosVenda) };
+  }
+
+  function dentro(dia, de, ate) { return !!dia && dia >= de && dia <= ate; }
+
+  // Custo lançado da OS: soma dos custos das vendas ligadas. Com `repartir`, a venda
+  // ligada a várias OS concluídas divide o custo igualmente entre elas.
+  function custoDaOs(linha, b, repartir) {
+    var t = 0;
+    linha.vendasLigadas.forEach(function (x) {
+      var soma = 0;
+      (b.custos[x.idVenda] || []).forEach(function (c) { soma += Cobranca.numero(c.Valor); });
+      t += repartir ? soma / b.ligadas[x.idVenda] : soma;
+    });
+    return t;
+  }
+
+  // Média do custo lançado por serviço nos `dias` dias que terminam em `ate` (inclusive).
+  function mediaCustoPorServico(d) {
+    var b = baseGastos(d);
+    var p = d.ate.split('-');
+    var de = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) - ((d.dias || 90) - 1) * DIA_MS).toISOString().slice(0, 10);
+    var soma = {};
+    b.linhas.forEach(function (l) {
+      if (!dentro(diaDeTexto(b.ags[l.idAgendamento]['Data Inicio']), de, d.ate)) return;
+      var c = custoDaOs(l, b, true);
+      if (!(c > 0)) return;
+      var s = soma[l.idServico] || (soma[l.idServico] = { total: 0, amostra: 0 });
+      s.total += c; s.amostra++;
+    });
+    var res = {};
+    Object.keys(soma).forEach(function (k) { res[k] = { media: centavos(soma[k].total / soma[k].amostra), amostra: soma[k].amostra }; });
+    return res;
+  }
+
+  // Recorrente vence no Dia Vencimento, ou no último dia do mês quando o mês é mais curto.
+  function recorrenteNaSemana(rec, semana) {
+    var dv = parseInt(rec['Dia Vencimento'], 10);
+    if (!(dv >= 1 && dv <= 31)) return false;
+    for (var i = 0; i < 7; i++) {
+      var dia = somaDias(semana.de, i).split('-');
+      var ultimo = new Date(Date.UTC(+dia[0], +dia[1], 0)).getUTCDate();
+      if (Math.min(dv, ultimo) === +dia[2]) return true;
+    }
+    return false;
+  }
+
+  function gastosSemana(d) {
+    var b = baseGastos(d);
+    var sem = d.periodos.semana, ant = d.periodos.semanaAnterior;
+    var medias = d.medias || {};
+
+    // Custos das vendas ligadas às OS concluídas na semana passada, uma vez cada (por IdCusto).
+    var vistos = {}, aguardandoOs = [];
+    var co = { os: 0, total: 0, pago: 0, aguardando: 0, estimado: 0, semEstimativa: 0 };
+    b.linhas.forEach(function (l) {
+      if (!dentro(diaDeTexto(b.ags[l.idAgendamento]['Data Inicio']), ant.de, ant.ate)) return;
+      co.os++;
+      if (!(custoDaOs(l, b, false) > 0)) {
+        if (medias[l.idServico]) co.estimado += medias[l.idServico].media; else co.semEstimativa++;
+        return;
+      }
+      l.vendasLigadas.forEach(function (x) {
+        (b.custos[x.idVenda] || []).forEach(function (c) {
+          if (vistos[c.IdCusto]) return;
+          vistos[c.IdCusto] = true;
+          var v = Cobranca.numero(c.Valor);
+          if (c.Status === 'Pago') co.pago += v;
+          else if (c.Status === 'Aguardando Pagamento') { co.aguardando += v; aguardandoOs.push(c); }
+        });
+      });
+    });
+    co.total = co.pago + co.aguardando;
+
+    var contas = { venda: 0, recorrente: 0, total: 0 }, naConta = {};
+    (d.custosVenda || []).forEach(function (c) {
+      if (c.Status !== 'Aguardando Pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
+      contas.venda += Cobranca.numero(c.Valor);
+      naConta[c.IdCusto] = true;
+    });
+    (d.custoRecorrente || []).forEach(function (r) {
+      if (r.Status === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
+    });
+    contas.total = contas.venda + contas.recorrente;
+
+    var saida = contas.total + co.estimado;
+    aguardandoOs.forEach(function (c) { if (!naConta[c.IdCusto]) saida += Cobranca.numero(c.Valor); });
+
+    // Entrada: OS da semana fora as canceladas; concluída entra pelo saldo, aberta pelo valor.
+    var porId = {};
+    b.linhas.forEach(function (l) { porId[l.idAgendamento] = l; });
+    var entrada = 0, semValor = 0;
+    (d.agendamentos || []).forEach(function (a) {
+      var st = normalizar(a['Status Agendamento']);
+      if (st === 'cancelado' || !dentro(diaDeTexto(a['Data Inicio']), sem.de, sem.ate)) return;
+      var valor = Cobranca.numero(a.Valor);
+      if (valor <= 0) { semValor++; return; }
+      if (valor < 1) return;
+      if (st === 'concluido') { if (porId[a.IdAgendamento]) entrada += porId[a.IdAgendamento].saldo; }
+      else if (st === 'agendado' || st === 'em andamento') entrada += valor;
+    });
+
+    ['pago', 'aguardando', 'total', 'estimado'].forEach(function (k) { co[k] = centavos(co[k]); });
+    contas.venda = centavos(contas.venda); contas.recorrente = centavos(contas.recorrente); contas.total = centavos(contas.total);
+    return { custoOsSemanaAnterior: co, contasSemana: contas, saidaPrevista: centavos(saida), entradaPrevista: centavos(entrada),
+      osSemValor: semValor, saldo: centavos(entrada - saida) };
+  }
+
+  // ── E-mail ──────────────────────────────────────────────────────────────
+  // Só tabela e CSS inline (o Gmail descarta <style>). Cores do sistema visual da Solar Green.
+  var COR = { breu: '#06241a', verde: '#78D800', texto: '#003122', linha: '#9aa39a', branco: '#ffffff' };
+  var LIMITE_NOMES = 30;
+  var FONTE = 'font-family:Arial,Helvetica,sans-serif;';
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // 'R$ 1.234,56'; negativo '-R$ 1.234,56'. À mão, porque Intl muda entre Node e Apps Script.
+  function dinheiro(n) {
+    var c = Math.round(Math.abs(Number(n) || 0) * 100);
+    var reais = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+$)/g, '.');
+    var cent = ('0' + (c % 100)).slice(-2);
+    return (n < 0 && c > 0 ? '-' : '') + 'R$ ' + reais + ',' + cent;
+  }
+
+  function dataBr(dia) { var p = String(dia || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+
+  function celula(txt, ext) { return '<td style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.texto + ';padding:6px 8px;border-bottom:1px solid ' + COR.linha + ';' + (ext || '') + '">' + txt + '</td>'; }
+  function tabela(linhas) { return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">' + linhas.join('') + '</table>'; }
+  function par(rotulo, valor, forte) {
+    var f = forte ? 'font-weight:bold;' : '';
+    return '<tr>' + celula(esc(rotulo), f) + celula(valor, 'text-align:right;white-space:nowrap;' + f) + '</tr>';
+  }
+  function paragrafo(txt) { return '<p style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.texto + ';margin:0;padding:6px 8px;">' + txt + '</p>'; }
+  function nenhum() { return paragrafo('Nenhum'); }
+
+  function nomesDe(itens, nomeVend) {
+    var lista = itens.slice(0, LIMITE_NOMES).map(function (i) {
+      return esc(i.nome || 'Sem nome') + ' (' + esc(nomeVend(i.idVendedor)) + ')';
+    }).join(', ');
+    if (itens.length > LIMITE_NOMES) lista += ' e mais ' + (itens.length - LIMITE_NOMES);
+    return lista;
+  }
+
+  function secao(titulo, corpo) {
+    return '<tr><td style="padding:20px 0 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+      + '<td style="' + FONTE + 'font-size:16px;line-height:22px;font-weight:bold;color:' + COR.texto + ';padding:2px 0 2px 10px;border-left:4px solid ' + COR.verde + ';">' + esc(titulo) + '</td></tr>'
+      + '<tr><td style="padding:6px 0 0 0;">' + corpo + '</td></tr></table></td></tr>';
+  }
+
+  function montarEmail(rel) {
+    var erros = rel.erros || {};
+    var vend = (rel.nomes && rel.nomes.vendedores) || {};
+    function nomeVend(id) { return vend[id] || 'Sem vendedor'; }
+    function porVendedor(mapa, valorDe) {
+      return Object.keys(mapa || {}).map(function (id) { return { id: id, v: mapa[id] }; })
+        .sort(function (a, b) { return valorDe(b.v) - valorDe(a.v); });
+    }
+
+    var corpos = {};
+
+    var sa = rel.servicoAgendado;
+    if (!erros.servicoAgendado && sa) {
+      if (!sa.total) corpos.servicoAgendado = nenhum();
+      else {
+        var c = sa.concluidas;
+        var grupos = [['Sem OS', sa.semOs], ['Concluída e quitada', c.quitada], ['Concluída, sem pagamento registrado', c.semPagamento],
+          ['Concluída, a conferir', c.aConferir], ['Concluída, sem valor', c.semValor]];
+        var h = paragrafo('Clientes na etapa Serviço Agendado: ' + sa.total) + tabela([par('Em agenda', String(sa.emAgenda))]
+          .concat(grupos.map(function (g) {
+            return '<tr>' + celula(esc(g[0]) + (g[1].length ? '<br>' + nomesDe(g[1], nomeVend) : ''), '') + celula(String(g[1].length), 'text-align:right;vertical-align:top;white-space:nowrap;') + '</tr>';
+          })));
+        corpos.servicoAgendado = h;
+      }
+    }
+
+    if (!erros.conversas && rel.conversas) {
+      corpos.conversas = !rel.conversas.length ? nenhum() : tabela(['<tr>' + ['Vendedor', 'Clientes', 'Lembretes', 'Lembretes com conversa'].map(function (t, i) {
+        return celula(esc(t), 'font-weight:bold;' + (i ? 'text-align:right;' : ''));
+      }).join('') + '</tr>'].concat(rel.conversas.map(function (l) {
+        return '<tr>' + celula(esc(vend[l.idVendedor] || l.nome || 'Sem vendedor')) + celula(String(l.clientes), 'text-align:right;')
+          + celula(String(l.lembretes), 'text-align:right;') + celula(String(l.lembretesComConversa), 'text-align:right;') + '</tr>';
+      })));
+    }
+
+    if (!erros.black && rel.black) {
+      var b = rel.black;
+      corpos.black = !b.length ? nenhum() : paragrafo(b.length + (b.length === 1 ? ' cliente respondeu e ainda não comprou.' : ' clientes responderam e ainda não compraram.'))
+        + tabela(b.slice(0, LIMITE_NOMES).map(function (x) {
+          return '<tr>' + celula(esc(x.nome || 'Sem nome')) + celula(esc(x.etapa || '')) + celula(esc(nomeVend(x.idVendedor))) + '</tr>';
+        }).concat(b.length > LIMITE_NOMES ? ['<tr>' + celula('e mais ' + (b.length - LIMITE_NOMES)).replace('<td ', '<td colspan="3" ') + '</tr>'] : []));
+    }
+
+    var g = rel.gastos;
+    if (!erros.gastos && g) {
+      var co = g.custoOsSemanaAnterior, ct = g.contasSemana;
+      var vazio = !co.os && !ct.total && !g.saidaPrevista && !g.entradaPrevista && !g.osSemValor;
+      corpos.gastos = vazio ? nenhum() : tabela([
+        par('Custo das OS da semana passada (' + co.os + (co.os === 1 ? ' OS)' : ' OS)'), dinheiro(co.total), true),
+        par('Lançado pago', dinheiro(co.pago)), par('Lançado aguardando pagamento', dinheiro(co.aguardando)),
+        par('Estimado pela média', dinheiro(co.estimado)), par('OS sem estimativa', String(co.semEstimativa)),
+        par('Contas desta semana', dinheiro(ct.total), true),
+        par('Custos de venda', dinheiro(ct.venda)), par('Custos recorrentes', dinheiro(ct.recorrente)),
+        par('Saída prevista', dinheiro(g.saidaPrevista), true), par('Entrada prevista (OS desta semana)', dinheiro(g.entradaPrevista), true),
+        par('OS sem valor', String(g.osSemValor)), par('Saldo previsto', dinheiro(g.saldo), true)
+      ]);
+    }
+
+    var v = rel.vendas;
+    if (!erros.vendas && v) {
+      corpos.vendas = !v.quantidade ? nenhum() : paragrafo(v.quantidade + (v.quantidade === 1 ? ' venda, ' : ' vendas, ') + dinheiro(v.valor))
+        + tabela(porVendedor(v.porVendedor, function (x) { return x.valor; }).map(function (x) {
+          return par(nomeVend(x.id), x.v.quantidade + (x.v.quantidade === 1 ? ' venda, ' : ' vendas, ') + dinheiro(x.v.valor));
+        }));
+    }
+
+    var p = rel.propostas;
+    if (!erros.propostas && p) {
+      corpos.propostas = !p.quantidade ? nenhum() : paragrafo(p.quantidade + (p.quantidade === 1 ? ' proposta' : ' propostas'))
+        + tabela(porVendedor(p.porVendedor, function (x) { return x; }).map(function (x) { return par(nomeVend(x.id), String(x.v)); }));
+    }
+
+    var secoes = [['servicoAgendado', 'Serviço agendado'], ['conversas', 'Conversas de ontem'], ['black', 'Black sem venda'],
+      ['gastos', 'Gastos da semana'], ['vendas', 'Vendas de ontem'], ['propostas', 'Propostas de ontem']];
+    var dia = dataBr(rel.periodos.ontem);
+    var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relatório do dia</title></head>'
+      + '<body style="margin:0;padding:0;background:' + COR.branco + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:12px;">'
+      + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;"><tr><td style="background:' + COR.breu + ';padding:16px 18px;">'
+      + '<div style="' + FONTE + 'font-size:20px;line-height:26px;font-weight:bold;color:' + COR.verde + ';">Relatório do dia</div>'
+      + '<div style="' + FONTE + 'font-size:14px;line-height:20px;color:' + COR.branco + ';">Ontem, ' + esc(dia) + '</div></td></tr>'
+      + secoes.map(function (s) {
+        return secao(s[1], erros[s[0]] ? paragrafo('Não calculado: ' + esc(erros[s[0]])) : corpos[s[0]] || nenhum());
+      }).join('')
+      + '</table></td></tr></table></body></html>';
+    return { assunto: 'Relatório do dia - ' + dia + ' (ontem)', html: html };
+  }
+
+  var api = {
+    diaDeTexto: diaDeTexto, periodos: periodos, servicoAgendado: servicoAgendado, conversas: conversas,
+    blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia,
+    mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana, montarEmail: montarEmail, dinheiro: dinheiro
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.SGRelatorioDiario = api;
+})(typeof window !== 'undefined' ? window : this);
+// <<< fim da cópia de js/relatorio-diario-regras.js <<<
+
+// Leitura das notificações em [de, ate) de um campo numérico (ms), por faixa.
+function fsConsultaFaixa_(cfg, colecao, campo, de, ate, limite) {
+  function filtro(op, v) { return { fieldFilter: { field: { fieldPath: campo }, op: op, value: fsValor_(v) } }; }
+  var resp = fsPedir_(cfg, 'post', cfg.base + ':runQuery', { structuredQuery: {
+    from: [{ collectionId: colecao }],
+    where: { compositeFilter: { op: 'AND', filters: [filtro('GREATER_THAN_OR_EQUAL', de), filtro('LESS_THAN', ate)] } },
+    limit: limite || 50
+  } });
+  if (resp.getResponseCode() !== 200) throw new Error('Firestore recusou a consulta em ' + colecao + ': ' + resp.getContentText().slice(0, 200));
+  return JSON.parse(resp.getContentText()).filter(function (r) { return r.document; }).map(function (r) {
+    var item = fsLerCampos_(r.document.fields || {});
+    item._id = r.document.name.split('/').pop();
+    return item;
+  });
+}
+
+// Lê o Firestore, calcula as seis seções (cada uma no seu try/catch) e devolve o relatório.
+function relatorioDiarioGerar_(cfg, agoraMs) {
+  var R = SGRelatorioDiario, F = SGFunilContagem, normalizar = SGCobrancaRegra.normalizar;
+  var leituras = {};
+  function ler(colecao) { var l = fsListar_(cfg, colecao); leituras[colecao] = l.length; return l; }
+
+  var funil = ler('funil'), pipelines = ler('funil_pipelines'), agendamentos = ler('agendamentos'), vendas = ler('vendas');
+  var clientes = ler('clientes'), vendedores = ler('vendedores'), custosVenda = ler('custos_venda'), custoRecorrente = ler('custo_recorrente');
+
+  // Dia de Belém (UTC-3 fixo), pelo número: 00:00 de hoje em Belém = 03:00 UTC.
+  var hoje = F.diaBelem(agoraMs);
+  var p = hoje.split('-');
+  var inicioHoje = Date.UTC(+p[0], +p[1] - 1, +p[2]) + 3 * 3600000;
+  var inicioOntem = inicioHoje - 24 * 3600000;
+  var notificacoes = fsConsultaFaixa_(cfg, 'notificacoes', 'enviarEmMs', inicioOntem, inicioHoje, 5000);
+  leituras.notificacoes = notificacoes.length;
+  var disparos = fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_2026_11', 5000)
+    .concat(fsConsulta_(cfg, 'disparos', 'modelo', 'black_plantao_solar_img_2026_11', 5000));
+  leituras.disparos = disparos.length;
+
+  var nomeCliente = {};
+  clientes.forEach(function (c) { nomeCliente[c.IdCliente] = c['Nome Razao Social'] || c.Nome || ''; });
+  var leads = funil.map(function (d) {
+    return {
+      id: String(d.IdFunil || d.IdOportunidade || d._id || ''), idCliente: d.IdCliente, idVendedor: d.IdVendedor,
+      etapa: d.Etapa, pipeline: d.Pipeline || '', dataCriacao: d.DataCriacao || '',
+      nome: nomeCliente[d.IdCliente] || d.NomeCliente || '', transicoes: d.Transicoes || [], atividades: d.Atividades || []
+    };
+  });
+  var comercial = pipelines.filter(function (x) { return normalizar(x.Nome) === 'comercial'; })[0];
+  var etapasGanho = ((comercial && comercial.Etapas) || []).filter(function (e) { return e.Papel === 'ganho'; })
+    .map(function (e) { return e.Nome; });
+  var nomesVend = {};
+  vendedores.forEach(function (v) { nomesVend[v.IdVendedor] = v.Nome || ''; });
+
+  var periodos = R.periodos(agoraMs);
+  var rel = { periodos: periodos, nomes: { vendedores: nomesVend }, erros: {} };
+  function secao(chave, fn) {
+    try { rel[chave] = fn(); } catch (e) { rel.erros[chave] = String(e && e.message || e); }
+  }
+  secao('servicoAgendado', function () {
+    return R.servicoAgendado({ leads: leads, pipelines: pipelines, agendamentos: agendamentos, vendas: vendas, clientes: clientes, hoje: hoje });
+  });
+  secao('conversas', function () {
+    return R.conversas({ leads: leads, vendedores: vendedores, notificacoes: notificacoes, ontem: periodos.ontem });
+  });
+  secao('black', function () {
+    return R.blackSemVenda({ leads: leads, disparos: disparos, vendas: vendas, etapasGanho: etapasGanho });
+  });
+  secao('gastos', function () {
+    var base = { agendamentos: agendamentos, vendas: vendas, clientes: clientes, custosVenda: custosVenda, hoje: hoje };
+    var medias = R.mediaCustoPorServico(Object.assign({}, base, { ate: periodos.semanaAnterior.ate, dias: 90 }));
+    return R.gastosSemana(Object.assign({}, base, { custoRecorrente: custoRecorrente, periodos: periodos, medias: medias }));
+  });
+  secao('vendas', function () { return R.vendasDoDia({ vendas: vendas, ontem: periodos.ontem }); });
+  secao('propostas', function () { return R.propostasDoDia({ leads: leads, ontem: periodos.ontem }); });
+
+  var total = 0;
+  Object.keys(leituras).forEach(function (k) { total += leituras[k]; });
+  console.log('Relatório diário leu ' + Object.keys(leituras).map(function (k) { return k + ' ' + leituras[k]; }).join(', ') + '; total ' + total + ' documentos.');
+  return { rel: rel, leituras: leituras };
+}
+
+function relatorioDiarioMandar_(cfg, para) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return;
+  try {
+    var gerado = relatorioDiarioGerar_(cfg, Date.now());
+    var email = SGRelatorioDiario.montarEmail(gerado.rel);
+    MailApp.sendEmail({ to: para, subject: email.assunto, htmlBody: email.html });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Gatilho diário das 7h (Belém). Destinatários na propriedade RELATORIO_DIARIO_PARA.
+function relatorioDiarioEnviar() {
+  var cfg = fbConfig_();
+  if (!cfg) { console.error('Relatório diário: falta FIREBASE_SERVICE_ACCOUNT.'); return; }
+  var para = PropertiesService.getScriptProperties().getProperty('RELATORIO_DIARIO_PARA');
+  if (!para) { console.error('Relatório diário: falta a propriedade RELATORIO_DIARIO_PARA.'); return; }
+  relatorioDiarioMandar_(cfg, para);
+}
+
+// Pelo editor: manda só para o e-mail passado, sem ler a propriedade.
+function relatorioDiarioTeste(email) {
+  var cfg = fbConfig_();
+  if (!cfg) { console.error('Relatório diário: falta FIREBASE_SERVICE_ACCOUNT.'); return; }
+  if (!email) { console.error('Relatório diário: passe o e-mail de teste.'); return; }
+  relatorioDiarioMandar_(cfg, email);
+}
+
+// Rodar uma vez pelo editor.
+function relatorioDiarioInstalarGatilho() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'relatorioDiarioEnviar') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('relatorioDiarioEnviar').timeBased().everyDays(1).atHour(7).inTimezone('America/Belem').create();
+}
+
 // ── Propostas de expansão: anexos privados no Drive ──────────────────
 
 var EXPANSAO_LIMITE_ANEXO_ = 10 * 1024 * 1024;
