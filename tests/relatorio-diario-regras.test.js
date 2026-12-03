@@ -93,4 +93,60 @@ assert.equal(R.propostasDoDia({ontem:ont,leads:[lp('1','2026-12-03T02:59:59Z')]}
 assert.equal(R.propostasDoDia({ontem:ont,leads:[lp('1','2026-12-03T03:00:00Z')]}).quantidade,0);
 assert.equal(R.propostasDoDia({ontem:ont,leads:[lp('1','2026-12-02T15:00:00Z',{idCliente:'da6dbd89'})]}).quantidade,0);
 
+// gastosSemana e mediaCustoPorServico
+const per=R.periodos(T(2026,11,3,11)); // semana 30/11-06/12, anterior 23/11-29/11
+const cus=(id,vd,valor,status,data,extra)=>Object.assign({IdCusto:id,IdVenda:vd,Descricao:'x',Valor:valor,Status:status,Data:data,Categoria:'Material'},extra||{});
+const rec=(id,dia,extra)=>Object.assign({_id:id,Descricao:'r',Categoria:'Fixo',Status:'ativo',Valor:100,'Dia Vencimento':dia},extra||{});
+const gs=(o)=>R.gastosSemana(Object.assign({agendamentos:[],vendas:[],clientes:[],custosVenda:[],custoRecorrente:[],periodos:per,medias:{},hoje},o));
+// V1 ligada a duas OS concluídas na semana anterior; custos 300 Pago + 200 Aguardando
+const duasOs=[os('A','c1'),os('B','c1')];
+const v1=venda('V1','c1',800,{OsVinculadas:['A','B']});
+let g=gs({agendamentos:duasOs,vendas:[v1],custosVenda:[cus('k1','V1',300,'Pago','20/11/2026'),cus('k2','V1',200,'Aguardando Pagamento','2026-12-10')]});
+assert.deepEqual(g.custoOsSemanaAnterior,{os:2,total:500,pago:300,aguardando:200,estimado:0,semEstimativa:0});
+assert.deepEqual([g.contasSemana.venda,g.saidaPrevista],[0,200]); // aguardando de V1 com data fora da semana ainda sai
+// aguardando de V1 com Data nesta semana entra uma vez só
+g=gs({agendamentos:duasOs,vendas:[v1],custosVenda:[cus('k1','V1',300,'Pago','20/11/2026'),cus('k2','V1',200,'Aguardando Pagamento','02/12/2026')]});
+assert.deepEqual([g.contasSemana.venda,g.contasSemana.total,g.saidaPrevista],[200,200,200]);
+// aguardando na semana que vem e pago nesta semana ficam fora das contas
+g=gs({custosVenda:[cus('k3','Vx',90,'Aguardando Pagamento','07/12/2026'),cus('k4','Vx',70,'Pago','02/12/2026')]});
+assert.deepEqual([g.contasSemana.venda,g.saidaPrevista],[0,0]);
+// venda do cliente da6dbd89 (gaveta) com aguardando nesta semana entra
+g=gs({vendas:[venda('VS','da6dbd89',0)],custosVenda:[cus('k5','VS',80,'Aguardando Pagamento','2026-12-04')]});
+assert.equal(g.contasSemana.venda,80);
+// média: 3 vistorias nos últimos 90 dias (120, 150, 180); a de 100 dias atrás fica fora
+const vist=(id,cli,data)=>os(id,cli,{IdServico:'vist','Data Inicio':data});
+const ags90=[vist('a1','c1','2026-11-20'),vist('a2','c2','2026-10-10'),vist('a3','c3','2026-09-01'),vist('a4','c4','2026-08-20')];
+const vds90=[120,150,180,999].map((v,i)=>venda('W'+i,'c'+(i+1),0,{OsVinculadas:['a'+(i+1)]}));
+const cs90=[120,150,180,999].map((v,i)=>cus('m'+i,'W'+i,v,'Pago','2026-11-01'));
+const md=R.mediaCustoPorServico({agendamentos:ags90,vendas:vds90,clientes:[],custosVenda:cs90,ate:'2026-11-29',dias:90,hoje});
+assert.deepEqual(md,{vist:{media:150,amostra:3}});
+// venda com 2 OS reparte o custo igualmente só na média
+assert.deepEqual(R.mediaCustoPorServico({agendamentos:duasOs,vendas:[v1],clientes:[],custosVenda:[cus('k1','V1',300,'Pago','20/11/2026')],ate:'2026-11-29',dias:90,hoje}),{s1:{media:150,amostra:2}});
+// OS de vistoria sem custo lançado -> estimado pela média; serviço sem histórico -> semEstimativa
+g=gs({agendamentos:[vist('p1','c9','2026-11-24'),os('p2','c8',{'Data Inicio':'2026-11-24'})],medias:md});
+assert.deepEqual(g.custoOsSemanaAnterior,{os:2,total:0,pago:0,aguardando:0,estimado:150,semEstimativa:1});
+assert.equal(g.saidaPrevista,150);
+// venda ligada sem nenhum custo também conta como sem custo lançado
+g=gs({agendamentos:[vist('p1','c9','2026-11-24')],vendas:[venda('VZ','c9',0,{OsVinculadas:['p1']})],medias:md});
+assert.equal(g.custoOsSemanaAnterior.estimado,150);
+// recorrente dia 31 na semana 30/11-06/12 vence 30/11; inativo não entra; dia fora da semana não entra
+g=gs({custoRecorrente:[rec('r1','31'),rec('r2',31,{Status:'inativo'}),rec('r3',15)]});
+assert.deepEqual([g.contasSemana.recorrente,g.contasSemana.total,g.saidaPrevista],[100,100,100]);
+// semana que cruza mês e ano: 28/12/2026-03/01/2027
+const per2=R.periodos(T(2026,11,31,12));
+assert.deepEqual(per2.semana,{de:'2026-12-28',ate:'2027-01-03'});
+g=gs({periodos:per2,custoRecorrente:[rec('a',28),rec('b',31),rec('c',1),rec('d',3),rec('e',4),rec('f',27)]});
+assert.equal(g.contasSemana.recorrente,400);
+// entrada: Agendado 400 + Concluído 300 com 100 pago = 600; Cancelado fora
+const ent=(id,cli,extra)=>os(id,cli,Object.assign({'Data Inicio':'2026-12-02'},extra));
+g=gs({agendamentos:[ent('e1','c1',{'Status Agendamento':'Agendado',Valor:400}),ent('e2','c2',{Valor:300}),ent('e3','c3',{'Status Agendamento':'Cancelado',Valor:900})],
+  vendas:[venda('E2','c2',100,{OsVinculadas:['e2']})]});
+assert.deepEqual([g.entradaPrevista,g.osSemValor,g.saldo],[600,0,600]);
+// valor vazio -> osSemValor; valor entre 0 e 1 é "não cobrar": nem soma nem conta
+g=gs({agendamentos:[ent('e1','c1',{'Status Agendamento':'Agendado',Valor:''}),ent('e2','c2',{'Status Agendamento':'Agendado',Valor:0.5})]});
+assert.deepEqual([g.entradaPrevista,g.osSemValor],[0,1]);
+// saldo = entrada - saída, em centavos
+g=gs({agendamentos:[ent('e1','c1',{'Status Agendamento':'Agendado',Valor:400})],custosVenda:[cus('k9','Vx',100.1,'Aguardando Pagamento','2026-12-01')],custoRecorrente:[rec('r1',2,{Valor:'50,25'})]});
+assert.deepEqual([g.saidaPrevista,g.saldo],[150.35,249.65]);
+
 console.log('relatorio-diario-regras: ok');

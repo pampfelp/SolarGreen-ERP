@@ -210,9 +210,136 @@
     return res;
   }
 
+  // ── Item 4: gastos da semana ────────────────────────────────────────────
+  function centavos(n) { return Math.round(n * 100) / 100; }
+
+  function custosPorVenda(custosVenda) {
+    var m = {};
+    (custosVenda || []).forEach(function (c) { (m[c.IdVenda] || (m[c.IdVenda] = [])).push(c); });
+    return m;
+  }
+
+  // Dados em comum: linhas das OS concluídas (com o vínculo de classificar), OS por id e OS ligadas por venda.
+  function baseGastos(d) {
+    var ags = {};
+    (d.agendamentos || []).forEach(function (a) { ags[a.IdAgendamento] = a; });
+    var linhas = Cobranca.classificar({ agendamentos: d.agendamentos || [], vendas: d.vendas || [], clientes: d.clientes || [], hoje: d.hoje });
+    var ligadas = {};
+    linhas.forEach(function (l) {
+      l.vendasLigadas.forEach(function (x) { ligadas[x.idVenda] = (ligadas[x.idVenda] || 0) + 1; });
+    });
+    return { ags: ags, linhas: linhas, ligadas: ligadas, custos: custosPorVenda(d.custosVenda) };
+  }
+
+  function dentro(dia, de, ate) { return !!dia && dia >= de && dia <= ate; }
+
+  // Custo lançado da OS: soma dos custos das vendas ligadas. Com `repartir`, a venda
+  // ligada a várias OS concluídas divide o custo igualmente entre elas.
+  function custoDaOs(linha, b, repartir) {
+    var t = 0;
+    linha.vendasLigadas.forEach(function (x) {
+      var soma = 0;
+      (b.custos[x.idVenda] || []).forEach(function (c) { soma += Cobranca.numero(c.Valor); });
+      t += repartir ? soma / b.ligadas[x.idVenda] : soma;
+    });
+    return t;
+  }
+
+  // Média do custo lançado por serviço nos `dias` dias que terminam em `ate` (inclusive).
+  function mediaCustoPorServico(d) {
+    var b = baseGastos(d);
+    var p = d.ate.split('-');
+    var de = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) - ((d.dias || 90) - 1) * DIA_MS).toISOString().slice(0, 10);
+    var soma = {};
+    b.linhas.forEach(function (l) {
+      if (!dentro(diaDeTexto(b.ags[l.idAgendamento]['Data Inicio']), de, d.ate)) return;
+      var c = custoDaOs(l, b, true);
+      if (!(c > 0)) return;
+      var s = soma[l.idServico] || (soma[l.idServico] = { total: 0, amostra: 0 });
+      s.total += c; s.amostra++;
+    });
+    var res = {};
+    Object.keys(soma).forEach(function (k) { res[k] = { media: centavos(soma[k].total / soma[k].amostra), amostra: soma[k].amostra }; });
+    return res;
+  }
+
+  // Recorrente vence no Dia Vencimento, ou no último dia do mês quando o mês é mais curto.
+  function recorrenteNaSemana(rec, semana) {
+    var dv = parseInt(rec['Dia Vencimento'], 10);
+    if (!(dv >= 1 && dv <= 31)) return false;
+    for (var i = 0; i < 7; i++) {
+      var dia = somaDias(semana.de, i).split('-');
+      var ultimo = new Date(Date.UTC(+dia[0], +dia[1], 0)).getUTCDate();
+      if (Math.min(dv, ultimo) === +dia[2]) return true;
+    }
+    return false;
+  }
+
+  function gastosSemana(d) {
+    var b = baseGastos(d);
+    var sem = d.periodos.semana, ant = d.periodos.semanaAnterior;
+    var medias = d.medias || {};
+
+    // Custos das vendas ligadas às OS concluídas na semana passada, uma vez cada (por IdCusto).
+    var vistos = {}, aguardandoOs = [];
+    var co = { os: 0, total: 0, pago: 0, aguardando: 0, estimado: 0, semEstimativa: 0 };
+    b.linhas.forEach(function (l) {
+      if (!dentro(diaDeTexto(b.ags[l.idAgendamento]['Data Inicio']), ant.de, ant.ate)) return;
+      co.os++;
+      if (!(custoDaOs(l, b, false) > 0)) {
+        if (medias[l.idServico]) co.estimado += medias[l.idServico].media; else co.semEstimativa++;
+        return;
+      }
+      l.vendasLigadas.forEach(function (x) {
+        (b.custos[x.idVenda] || []).forEach(function (c) {
+          if (vistos[c.IdCusto]) return;
+          vistos[c.IdCusto] = true;
+          var v = Cobranca.numero(c.Valor);
+          if (c.Status === 'Pago') co.pago += v;
+          else if (c.Status === 'Aguardando Pagamento') { co.aguardando += v; aguardandoOs.push(c); }
+        });
+      });
+    });
+    co.total = co.pago + co.aguardando;
+
+    var contas = { venda: 0, recorrente: 0, total: 0 }, naConta = {};
+    (d.custosVenda || []).forEach(function (c) {
+      if (c.Status !== 'Aguardando Pagamento' || !dentro(diaDeTexto(c.Data), sem.de, sem.ate)) return;
+      contas.venda += Cobranca.numero(c.Valor);
+      naConta[c.IdCusto] = true;
+    });
+    (d.custoRecorrente || []).forEach(function (r) {
+      if (r.Status === 'ativo' && recorrenteNaSemana(r, sem)) contas.recorrente += Cobranca.numero(r.Valor);
+    });
+    contas.total = contas.venda + contas.recorrente;
+
+    var saida = contas.total + co.estimado;
+    aguardandoOs.forEach(function (c) { if (!naConta[c.IdCusto]) saida += Cobranca.numero(c.Valor); });
+
+    // Entrada: OS da semana fora as canceladas; concluída entra pelo saldo, aberta pelo valor.
+    var porId = {};
+    b.linhas.forEach(function (l) { porId[l.idAgendamento] = l; });
+    var entrada = 0, semValor = 0;
+    (d.agendamentos || []).forEach(function (a) {
+      var st = normalizar(a['Status Agendamento']);
+      if (st === 'cancelado' || !dentro(diaDeTexto(a['Data Inicio']), sem.de, sem.ate)) return;
+      var valor = Cobranca.numero(a.Valor);
+      if (valor <= 0) { semValor++; return; }
+      if (valor < 1) return;
+      if (st === 'concluido') { if (porId[a.IdAgendamento]) entrada += porId[a.IdAgendamento].saldo; }
+      else if (st === 'agendado' || st === 'em andamento') entrada += valor;
+    });
+
+    ['pago', 'aguardando', 'total', 'estimado'].forEach(function (k) { co[k] = centavos(co[k]); });
+    contas.venda = centavos(contas.venda); contas.recorrente = centavos(contas.recorrente); contas.total = centavos(contas.total);
+    return { custoOsSemanaAnterior: co, contasSemana: contas, saidaPrevista: centavos(saida), entradaPrevista: centavos(entrada),
+      osSemValor: semValor, saldo: centavos(entrada - saida) };
+  }
+
   var api = {
     diaDeTexto: diaDeTexto, periodos: periodos, servicoAgendado: servicoAgendado, conversas: conversas,
-    blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia
+    blackSemVenda: blackSemVenda, vendasDoDia: vendasDoDia, propostasDoDia: propostasDoDia,
+    mediaCustoPorServico: mediaCustoPorServico, gastosSemana: gastosSemana
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SGRelatorioDiario = api;
