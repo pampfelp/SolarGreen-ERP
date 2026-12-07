@@ -122,17 +122,19 @@
     });
   }
 
-  // Situação do contato na campanha mais recente em que ele entrou.
+  // Situação do contato na campanha mais recente em que houve tentativa de envio para ele.
   // disparos: todos os docs de disparos do mesmo telefone (telFim8).
   // Devolve { campanha, resposta } com resposta em: saiu, respondeu, clicou, nao_entregue,
   // falha_envio, nao_interagiu, nunca. "nao_entregue" é só o erro 131026 (número sem WhatsApp).
+  // Doc que só ficou na fila (campanha pausada) não conta: "nunca" é nenhuma tentativa em campanha nenhuma.
+  // O envio com erro também grava enviadoEm (conferido em 2026-12-07), então erro não conta como enviado.
   function respostaNaUltimaCampanha(disparos) {
-    var docs = (disparos || []).filter(Boolean);
+    var docs = (disparos || []).filter(function (d) { return d && (d.status === 'enviado' || d.status === 'saiu' || d.status === 'erro'); });
     if (!docs.length) return { campanha: '', resposta: 'nunca' };
     var ultimo = docs.reduce(function (m, d) { return (d.criadoEm || 0) >= (m.criadoEm || 0) ? d : m; }, docs[0]);
     var camp = docs.filter(function (d) { return d.campanha === ultimo.campanha; });
     var algum = function (fn) { return camp.some(fn); };
-    var enviou = algum(function (d) { return !!d.enviadoEm || d.status === 'enviado' || d.status === 'saiu'; });
+    var enviou = algum(function (d) { return d.status === 'enviado' || d.status === 'saiu'; });
     var erro = camp.filter(function (d) { return d.status === 'erro'; });
     var r;
     if (algum(function (d) { return d.status === 'saiu'; })) r = 'saiu';
@@ -146,12 +148,13 @@
   }
 
   // Motivo de o contato ficar fora da seleção (string vazia = pode entrar).
-  // c: { tel, fim8, resposta }; optout: objeto/Set de telFim8; naCampanha: Set/objeto de telFim8 já nesta campanha.
+  // c: { tel, fim8, resposta } ou o contato da tela, que traz a resposta em `resp`;
+  // optout: objeto/Set de telFim8; naCampanha: Set/objeto de telFim8 já nesta campanha.
   function motivoDeExclusao(c, optout, naCampanha) {
     var tem = function (col, k) { return !!col && (typeof col.has === 'function' ? col.has(k) : col[k] === true); };
     if (!c.tel) return 'Telefone inválido';
     if (tem(optout, c.fim8)) return 'Pediu para não receber';
-    if (c.resposta === 'nao_entregue') return 'Número sem WhatsApp na última campanha';
+    if ((c.resposta || c.resp) === 'nao_entregue') return 'Número sem WhatsApp na última campanha';
     if (tem(naCampanha, c.fim8)) return 'Já está nesta campanha';
     return '';
   }

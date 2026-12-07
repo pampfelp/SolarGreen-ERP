@@ -101,6 +101,18 @@ assert.equal(R.respostaNaUltimaCampanha([erro(undefined)]).resposta,'falha_envio
 // Vale a campanha mais recente, não a antiga.
 const dois=[d({campanha:'c0',criadoEm:50,tocouEm:60}),d({campanha:'c1',criadoEm:100})];
 assert.deepEqual(R.respostaNaUltimaCampanha(dois),{campanha:'c1',resposta:'nao_interagiu'});
+// Como está no Firestore: o envio com erro também grava enviadoEm. Continua não entregue / falha.
+const erroReal=(cod)=>d({status:'erro',enviadoEm:200,erroCodigo:cod});
+assert.equal(R.respostaNaUltimaCampanha([erroReal(131026)]).resposta,'nao_entregue');
+assert.equal(R.respostaNaUltimaCampanha([erroReal(130472)]).resposta,'falha_envio');
+// Recebeu em c0 e ficou só na fila de c1 (pausada): vale c0, não é "nunca".
+const filaPausada=[d({campanha:'c0',criadoEm:50}),d({campanha:'c1',criadoEm:100,status:'fila',enviadoEm:undefined})];
+assert.deepEqual(R.respostaNaUltimaCampanha(filaPausada),{campanha:'c0',resposta:'nao_interagiu'});
+// Só na fila de campanhas pausadas, sem envio nenhum: "nunca".
+const soFila=[d({campanha:'c0',criadoEm:50,status:'fila',enviadoEm:undefined}),d({campanha:'c1',criadoEm:100,status:'fila',enviadoEm:undefined})];
+assert.equal(R.respostaNaUltimaCampanha(soFila).resposta,'nunca');
+// Doc tirado da campanha antes do envio também não conta.
+assert.equal(R.respostaNaUltimaCampanha([d({status:'fila',enviadoEm:undefined,removidoEm:150})]).resposta,'nunca');
 
 // ── Exclusões da seleção ──
 const ok={tel:'55'+cel('91',A),fim8:A,resposta:'nunca'};
@@ -109,6 +121,8 @@ assert.equal(R.motivoDeExclusao(ok,optout,new Set()),'');
 assert.equal(R.motivoDeExclusao({tel:'',fim8:'',resposta:'nunca'},optout,new Set()),'Telefone inválido');
 assert.equal(R.motivoDeExclusao({tel:'55'+cel('91',B),fim8:B,resposta:'nunca'},optout,new Set()),'Pediu para não receber');
 assert.equal(R.motivoDeExclusao(Object.assign({},ok,{resposta:'nao_entregue'}),optout,new Set()),'Número sem WhatsApp na última campanha');
+// O contato da tela traz a resposta em `resp`.
+assert.equal(R.motivoDeExclusao({tel:ok.tel,fim8:A,resp:'nao_entregue'},optout,new Set()),'Número sem WhatsApp na última campanha');
 assert.equal(R.motivoDeExclusao(ok,optout,new Set([A])),'Já está nesta campanha');
 // Falha de envio por outro motivo (ex.: pagamento da conta) NÃO exclui.
 assert.equal(R.motivoDeExclusao(Object.assign({},ok,{resposta:'falha_envio'}),optout,new Set()),'');
