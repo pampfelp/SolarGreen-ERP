@@ -2050,7 +2050,7 @@ var SERVICOS_PRESTACAO=[
     condicoes:['O CONTRATANTE garante o fornecimento de água no local.']},
   {id:'manutencaoPreventiva',nome:'Manutenção preventiva',
     escopo:'reaperto das conexões elétricas, verificação dos conectores, cabos, proteções e fixação da estrutura, e análise da geração no inversor'},
-  {id:'manutencaoCorretiva',nome:'Manutenção corretiva',
+  {id:'manutencaoCorretiva',nome:'Manutenção corretiva',exigeDetalhamento:true,
     escopo:'correção dos defeitos descritos no detalhamento deste contrato, como troca de DPS, disjuntor, conectores ou cabos'},
   {id:'configuracao',nome:'Configuração do inversor e do monitoramento',
     escopo:'configuração do inversor e reconexão dele à internet (Wi-Fi) e à plataforma de monitoramento do fabricante',
@@ -2076,23 +2076,34 @@ var SERVICOS_PRESTACAO=[
   {id:'instalacaoInversor',nome:'Instalação ou troca de inversor',
     escopo:'retirada do inversor existente, quando houver, instalação do novo inversor, ligação às strings e à rede elétrica, e configuração',
     condicoes:['O fornecimento do inversor só está incluído quando descrito no detalhamento deste contrato. A garantia do inversor novo é a dada pelo fabricante, nos termos dele, e a CONTRATADA abre o chamado de garantia junto ao fabricante quando necessário.']},
-  {id:'expansao',nome:'Expansão da usina',
+  {id:'expansao',nome:'Expansão da usina',exigeDetalhamento:true,
     escopo:'ampliação do sistema existente com os módulos e equipamentos descritos no detalhamento deste contrato',
     condicoes:[
       'O fornecimento de equipamentos e materiais só está incluído quando descrito no detalhamento deste contrato. A garantia dos equipamentos novos é a dada pelo fabricante, nos termos dele, e a CONTRATADA abre o chamado de garantia junto ao fabricante quando necessário.',
       'O aumento de potência pode exigir nova solicitação de acesso à CONCESSIONÁRIA, que só está incluída se a homologação também estiver contratada.'
     ]},
+  // Condições = cláusulas 1.2, 1.3 e 2 a 7 do contrato avulso aprovado, com as
+  // remissões a itens trocadas por "acima" (aqui elas viram letras). O preço
+  // 50/50 e a desistência por etapa ficam de fora: no geral o valor é um só.
   {id:'homologacao',nome:'Homologação junto à concessionária',
-    escopo:'elaboração do projeto elétrico, emissão da Anotação de Responsabilidade Técnica (ART), protocolo da solicitação de acesso, acompanhamento do parecer de acesso e pedido da vistoria final junto à CONCESSIONÁRIA, para adesão ao Sistema de Compensação de Energia Elétrica previsto na Lei nº 14.300/2022',
-    condicoes:[
-      'O responsável técnico é o engenheiro eletricista Felipe Eduardo Pamplona de Sousa Nascimento, em nome de quem será emitida a ART.',
-      'Para o início do serviço, o CONTRATANTE entrega à CONTRATADA conta de energia recente da unidade consumidora, RG ou CNH e CPF, procuração assinada que autorize a CONTRATADA a representá-lo perante a CONCESSIONÁRIA e fotos dos equipamentos instalados e do padrão de entrada.',
-      'Com a documentação completa, a CONTRATADA elabora o projeto elétrico, emite a ART e solicita o protocolo à CONCESSIONÁRIA em até 96 (noventa e seis) horas úteis.',
+    escopo:'vistoria de comissionamento do sistema, elaboração do projeto elétrico, emissão da Anotação de Responsabilidade Técnica (ART), protocolo da solicitação de acesso, acompanhamento do parecer de acesso e pedido da vistoria final junto à CONCESSIONÁRIA, para adesão ao Sistema de Compensação de Energia Elétrica previsto na Lei nº 14.300/2022',
+    condicoes:function(v){ return [].concat(
+      v.homologOutroIntegrador?['O sistema foi instalado por terceiro'+(v.integradorAnterior?(', a empresa '+escH(v.integradorAnterior)):'')+', que não concluiu a sua homologação junto à CONCESSIONÁRIA. A CONTRATADA não responde pela instalação executada por esse terceiro, pelos equipamentos fornecidos por ele nem pelas garantias oferecidas por ele.']:[],
+      [
+      'O responsável técnico pelo serviço é o engenheiro eletricista Felipe Eduardo Pamplona de Sousa Nascimento, em nome de quem será emitida a Anotação de Responsabilidade Técnica (ART).',
+      'Para o início do serviço, o CONTRATANTE entrega à CONTRATADA conta de energia recente da unidade consumidora; RG ou CNH, e CPF; procuração assinada que autorize a CONTRATADA a representá-lo perante a CONCESSIONÁRIA; e fotos dos equipamentos instalados e do padrão de entrada.',
+      '<em>Vistoria de comissionamento.</em> A CONTRATADA vistoria o sistema instalado e o padrão de entrada para verificar se a instalação está de acordo com as normas técnicas e se há algo que impeça a homologação.',
+      '<em>Correções.</em> Quando a vistoria de comissionamento identificar algum problema, correções simples, como reconectar um cabo desconectado, são feitas pela CONTRATADA sem custo adicional; correções que exijam material ou mão de obra são orçadas à parte e só são executadas após aprovação do orçamento pelo CONTRATANTE. Sem essa aprovação, o processo não segue para a etapa seguinte.',
+      '<em>Projeto elétrico, ART e protocolo.</em> Com a documentação completa e a instalação aprovada na vistoria de comissionamento, a CONTRATADA elabora o projeto elétrico, emite a ART e solicita o protocolo à CONCESSIONÁRIA em até 96 (noventa e seis) horas úteis. A CONCESSIONÁRIA tem até 48 (quarenta e oito) horas para emitir o protocolo.',
+      '<em>Parecer de acesso.</em> Com o protocolo emitido, a CONTRATADA solicita o parecer de acesso. Pelas normas da ANEEL, a CONCESSIONÁRIA tem até 15 (quinze) dias para responder quando não há necessidade de obra na rede de distribuição, e até 45 (quarenta e cinco) dias quando há. O parecer reprovado por falha no envio é corrigido e reenviado pela CONTRATADA sem custo adicional.',
+      '<em>Vistoria final.</em> Com o parecer de acesso aprovado, a CONTRATADA solicita a vistoria final da CONCESSIONÁRIA, que tem até 14 (quatorze) dias para realizá-la. Aprovada a vistoria, a homologação está concluída.',
+      '<em>Obra na rede de distribuição.</em> Se o parecer de acesso indicar necessidade de obra na rede de distribuição, o CONTRATANTE decide se participa da obra, arcando com a participação financeira que a CONCESSIONÁRIA eventualmente cobrar, ou se cancela a solicitação. A obra é executada pela CONCESSIONÁRIA no prazo que ela definir conforme o tipo de obra, que pode ir de 30 (trinta) a 365 (trezentos e sessenta e cinco) dias. O custo e o prazo da obra não geram ônus nem responsabilidade para a CONTRATADA.',
+      '<em>Reprovação na vistoria final.</em> Se a CONCESSIONÁRIA reprovar a vistoria final por motivo técnico, inclusive por avaliação diferente da feita na vistoria de comissionamento, e a correção exigir material ou mão de obra, o orçamento será repassado ao CONTRATANTE. Após o pagamento, a CONTRATADA executa a correção e solicita nova vistoria. Somente a primeira reprovação técnica da vistoria final pode gerar orçamento ao CONTRATANTE. As reprovações técnicas seguintes são corrigidas pela CONTRATADA sem nenhum custo ao CONTRATANTE, inclusive de material e mão de obra.',
+      'O CONTRATANTE garante o acesso da CONTRATADA ao local na data da vistoria de comissionamento e o acesso da CONCESSIONÁRIA no dia da vistoria final. A CONTRATADA não acompanha a vistoria final, porque a data e o horário são definidos pela CONCESSIONÁRIA.',
+      'O CONTRATANTE providencia a placa de advertência exigida pela CONCESSIONÁRIA junto ao padrão de entrada, que não faz parte do fornecimento da CONTRATADA.',
       'Os prazos de emissão do protocolo, do parecer de acesso, da obra na rede e da vistoria final pertencem à CONCESSIONÁRIA e não dependem da CONTRATADA. O atraso da CONCESSIONÁRIA não caracteriza descumprimento deste contrato pela CONTRATADA.',
-      'Se o parecer de acesso indicar necessidade de obra na rede de distribuição, o CONTRATANTE decide se participa da obra, arcando com a participação financeira que a CONCESSIONÁRIA eventualmente cobrar, ou se cancela a solicitação. O custo e o prazo da obra não geram ônus nem responsabilidade para a CONTRATADA.',
-      'O parecer reprovado por falha no envio é corrigido e reenviado pela CONTRATADA sem custo adicional. Somente a primeira reprovação técnica da vistoria final pode gerar orçamento ao CONTRATANTE; as seguintes são corrigidas pela CONTRATADA sem custo, inclusive de material e mão de obra.',
-      'A placa de advertência exigida pela CONCESSIONÁRIA junto ao padrão de entrada é providenciada pelo CONTRATANTE.'
-    ]},
+      'Ressalvada a gratuidade das reprovações técnicas seguintes à primeira, prevista acima, não estão incluídos neste serviço: correções orçadas conforme as alíneas acima, '+(v.sv_padraoEntrada?'':'adequação do padrão de entrada, ')+'fornecimento de materiais e equipamentos, placa de advertência e obras na rede de distribuição.'
+    ]); }},
   {id:'padraoEntrada',nome:'Adequação do padrão de entrada',
     escopo:'instalação ou adequação do padrão de entrada de energia conforme as normas da CONCESSIONÁRIA',
     condicoes:['O material do padrão de entrada só está incluído quando descrito no detalhamento deste contrato. A ligação ou religação pela CONCESSIONÁRIA segue os prazos dela.']},
@@ -2112,6 +2123,8 @@ function camposPrestacao(){
       {key:'secDetalhes',label:'Detalhes',type:'secao'},
       {key:'detalhamento',label:'Detalhamento (equipamentos, quantidades, observações; opcional)',type:'text',default:''},
       {key:'potenciaKwp',label:'Potência do sistema (kWp, opcional)',type:'number',default:''},
+      {key:'homologOutroIntegrador',label:'Homologação: usina instalada por outro integrador',type:'checkbox',default:false,rebuild:true,showIf:marcado(['homologacao'])},
+      {key:'integradorAnterior',label:'Empresa que instalou (opcional)',type:'text',default:'',showIf:function(v){ return v.sv_homologacao&&v.homologOutroIntegrador; }},
       {key:'unidadeConsumidora',label:'Nº da unidade consumidora (opcional)',type:'text',mask:'digitos',default:'',showIf:marcado(['homologacao','padraoEntrada','expansao'])},
       {key:'prazoExecucao',label:'Quando os serviços são executados',type:'text',default:'em data agendada entre as partes'},
       {key:'secPagamento',label:'Preço e pagamento',type:'secao'},
@@ -2635,6 +2648,10 @@ function composePrestacao(v,c){
   if(!marcados.length) return '<p class="empty-inline">Marque pelo menos um serviço.</p>';
   var valor=parseFloat(v.valorTotal)||0;
   if(valor<=0) return '<p class="empty-inline">Informe o valor total.</p>';
+  var semDet=marcados.filter(function(s){ return s.exigeDetalhamento; });
+  if(semDet.length&&!String(v.detalhamento||'').trim()) return '<p class="empty-inline">Descreva no detalhamento o que entra em: '+semDet.map(function(s){ return s.nome.toLowerCase(); }).join(', ')+'.</p>';
+  var entrada=parseFloat(v.valorEntrada)||0;
+  if(v.formaPagamento==='Entrada e saldo'&&(entrada<=0||entrada>=valor)) return '<p class="empty-inline">A entrada precisa ser maior que zero e menor que o valor total.</p>';
 
   var n=0, html='';
   function clausula(titulo,itens){
@@ -2654,8 +2671,9 @@ function composePrestacao(v,c){
   clausula('DO OBJETO',objeto);
 
   var condicoes=marcados.filter(function(s){ return s.condicoes; }).map(function(s){
-    return '<em>'+s.nome+'.</em>'+(s.condicoes.length===1?(' '+s.condicoes[0]):
-      ('<br>'+s.condicoes.map(function(txt,i){ return letras[i]+') '+txt; }).join('<br>')));
+    var lista=typeof s.condicoes==='function'?s.condicoes(v):s.condicoes;
+    return '<em>'+s.nome+'.</em>'+(lista.length===1?(' '+lista[0]):
+      ('<br>'+lista.map(function(txt,i){ return letras[i]+') '+txt; }).join('<br>')));
   });
   if(condicoes.length) clausula('DAS CONDIÇÕES ESPECÍFICAS DE CADA SERVIÇO',condicoes);
 
@@ -2684,7 +2702,7 @@ function composePrestacao(v,c){
     var meio=f==='Cartão de crédito parcelado'?'no cartão de crédito':'mensais e consecutivas por boleto';
     pag='em <strong>'+np+' parcelas</strong> '+meio+': '+(parc===ult?(np+' de '+fmtMoney(parc)):((np-1)+' de '+fmtMoney(parc)+' e a última de '+fmtMoney(ult)));
   } else if(f==='Entrada e saldo'){
-    var ent=Math.min(parseFloat(v.valorEntrada)||0,valor);
+    var ent=entrada;
     pag='sendo <strong>'+fmtMoney(ent)+'</strong> de entrada no fechamento deste contrato e o saldo de <strong>'+fmtMoney(Math.round((valor-ent)*100)/100)+'</strong> '+escH(v.momentoSaldo||'na conclusão dos serviços');
   } else {
     pag='à vista, '+({'À vista no Pix':'via Pix','À vista no boleto':'por boleto','À vista no cartão de débito':'no cartão de débito'}[f]||'')+', no fechamento deste contrato';
