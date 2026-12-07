@@ -3245,6 +3245,12 @@ var POSICOES_ASSINATURA_ = {
     empresa: { assinatura: { x: '14.7', y: '13' }, assinaturaTodas: { x: '7', y: '93' } },
     cliente: { assinatura: { x: '65.3', y: '13' }, assinaturaTodas: { x: '52.5', y: '93' } }
   },
+  // Prestação de Serviços (Geral), 2026-12-07: mesma página de assinatura da
+  // homologação (CONTRATADA à esquerda, página sempre nova).
+  prestacao: {
+    empresa: { assinatura: { x: '14.7', y: '13' }, assinaturaTodas: { x: '7', y: '93' } },
+    cliente: { assinatura: { x: '65.3', y: '13' }, assinaturaTodas: { x: '52.5', y: '93' } }
+  },
   // Vínculo com imóvel (2026-10-22): assinam LOCADOR (à esquerda) e LOCATÁRIO
   // (à direita), sem a Solar Green. Medido no PDF real assinado na Autentique:
   // traços a 17,55% do topo, locador de 7,1% a 42,4% e locatário de 57,7% a
@@ -3730,7 +3736,7 @@ function getOrCreatePastaContratosProposta_() {
   return DriveApp.createFolder(nomePasta);
 }
 
-var TIPOS_CONTRATO_ASSINAVEIS_ = { monitoramento: true, manutencao: true, recibo: true, procuracao: true, homologacao: true, vinculo_imovel: true };
+var TIPOS_CONTRATO_ASSINAVEIS_ = { monitoramento: true, manutencao: true, recibo: true, procuracao: true, homologacao: true, vinculo_imovel: true, prestacao: true };
 
 // Tipos em que quem assina são as partes do contrato, e não cliente + Solar
 // Green (2026-10-22, vínculo com imóvel). A tela manda body.signatarios com

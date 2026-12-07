@@ -65,6 +65,13 @@ assert.equal(s[0].positions[2].x,'65.3'); assert.equal(s[1].positions[2].x,'14.7
 assert.equal(s[0].positions[2].y,'13'); assert.equal(s[1].positions[2].y,'13');
 assert.match(chamadas[1].payload,/signDocument/);
 
+// 3b) Prestação de Serviços (Geral): assinável, com as posições da homologação.
+r=enviar({tipoContrato:'prestacao',html:'<p>x</p>',clienteNome:'Cliente',clienteEmail:'cliente@exemplo.com'});
+assert.equal(r.ok,true,r.erro);
+s=signers();
+assert.equal(s[0].positions[2].x,'65.3'); assert.equal(s[1].positions[2].x,'14.7');
+assert.equal(s[0].positions[0].y,'93'); assert.equal(s[1].positions[2].y,'13');
+
 // 4) Contrato comum sem e-mail continua recusado como antes.
 r=enviar({tipoContrato:'homologacao',html:'<p>x</p>',clienteNome:'Cliente',clienteEmail:''});
 assert.equal(r.ok,false); assert.match(r.erro,/e-mail cadastrado/);

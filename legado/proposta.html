@@ -2036,6 +2036,95 @@ var MASCARAS={
   dataBR:{fn:formatarDataBR,exemplo:'DD/MM/AAAA'}
 };
 
+// Prestação de Serviços (Geral), 2026-12-07: um contrato só, com um ou mais
+// serviços marcados. Cada serviço tem o escopo (entra no objeto) e, quando
+// precisa, condições próprias (entram na cláusula de condições específicas).
+// A mesma lista gera os checkboxes do formulário e o texto do contrato.
+// Texto de homologação tirado do contrato avulso aprovado em 2026-10-07.
+var SERVICOS_PRESTACAO=[
+  {id:'vistoriaDiagnostico',nome:'Vistoria de diagnóstico',
+    escopo:'inspeção visual e elétrica do sistema fotovoltaico, com análise da geração no inversor, verificação das proteções e entrega de laudo com os problemas encontrados e as correções recomendadas',
+    condicoes:['O laudo aponta os problemas e as correções recomendadas. A execução dessas correções não está incluída neste serviço e é orçada à parte.']},
+  {id:'limpeza',nome:'Limpeza dos módulos',
+    escopo:'limpeza técnica dos módulos solares',
+    condicoes:['O CONTRATANTE garante o fornecimento de água no local.']},
+  {id:'manutencaoPreventiva',nome:'Manutenção preventiva',
+    escopo:'reaperto das conexões elétricas, verificação dos conectores, cabos, proteções e fixação da estrutura, e análise da geração no inversor'},
+  {id:'manutencaoCorretiva',nome:'Manutenção corretiva',
+    escopo:'correção dos defeitos descritos no detalhamento deste contrato, como troca de DPS, disjuntor, conectores ou cabos'},
+  {id:'configuracao',nome:'Configuração do inversor e do monitoramento',
+    escopo:'configuração do inversor e reconexão dele à internet (Wi-Fi) e à plataforma de monitoramento do fabricante',
+    condicoes:['O CONTRATANTE informa o nome e a senha da rede Wi-Fi e mantém a internet funcionando no local do inversor.']},
+  {id:'retiradaReinstalacao',nome:'Retirada e reinstalação do sistema completo',
+    escopo:'desligamento seguro e desmontagem dos módulos, da estrutura de fixação, do inversor e do cabeamento, e posterior reinstalação no mesmo local, com teste e colocação do sistema em funcionamento',
+    condicoes:[
+      'Antes da retirada, a CONTRATADA registra em fotos o estado dos equipamentos e testa o funcionamento do sistema. Defeito constatado nesse teste fica registrado e não é de responsabilidade da CONTRATADA.',
+      'Os equipamentos retirados ficam sob a guarda do CONTRATANTE, no próprio imóvel, em local coberto e seguro indicado por ele, salvo outro acordo descrito no detalhamento deste contrato. A CONTRATADA não responde por dano, perda ou furto ocorrido durante essa guarda.',
+      'A reinstalação é feita em data agendada entre as partes, depois que o CONTRATANTE liberar o local.',
+      'Peças da estrutura, cabos, conectores ou outros materiais que precisem ser substituídos na reinstalação, por desgaste, dano anterior ou incompatibilidade com o local, são orçados à parte.',
+      'Reforma, reparo ou troca de telhas e da cobertura não fazem parte deste serviço.'
+    ]},
+  {id:'retirada',nome:'Retirada do sistema, sem reinstalação',
+    escopo:'desligamento seguro e desmontagem dos módulos, da estrutura de fixação, do inversor e do cabeamento, sem reinstalação',
+    condicoes:[
+      'Antes da retirada, a CONTRATADA registra em fotos o estado dos equipamentos. Os equipamentos retirados são entregues ao CONTRATANTE no próprio imóvel.',
+      'Reforma do telhado e vedação dos pontos de fixação não fazem parte deste serviço, salvo se a vistoria e correção de goteiras também estiver contratada.'
+    ]},
+  {id:'instalacaoCompleta',nome:'Instalação de sistema completo',
+    escopo:'instalação dos módulos, da estrutura de fixação, do inversor, do cabeamento e das proteções, com teste e colocação do sistema em funcionamento',
+    condicoes:['O fornecimento de equipamentos e materiais só está incluído quando descrito no detalhamento deste contrato. A garantia dos equipamentos novos é a dada pelo fabricante, nos termos dele, e a CONTRATADA abre o chamado de garantia junto ao fabricante quando necessário.']},
+  {id:'instalacaoInversor',nome:'Instalação ou troca de inversor',
+    escopo:'retirada do inversor existente, quando houver, instalação do novo inversor, ligação às strings e à rede elétrica, e configuração',
+    condicoes:['O fornecimento do inversor só está incluído quando descrito no detalhamento deste contrato. A garantia do inversor novo é a dada pelo fabricante, nos termos dele, e a CONTRATADA abre o chamado de garantia junto ao fabricante quando necessário.']},
+  {id:'expansao',nome:'Expansão da usina',
+    escopo:'ampliação do sistema existente com os módulos e equipamentos descritos no detalhamento deste contrato',
+    condicoes:[
+      'O fornecimento de equipamentos e materiais só está incluído quando descrito no detalhamento deste contrato. A garantia dos equipamentos novos é a dada pelo fabricante, nos termos dele, e a CONTRATADA abre o chamado de garantia junto ao fabricante quando necessário.',
+      'O aumento de potência pode exigir nova solicitação de acesso à CONCESSIONÁRIA, que só está incluída se a homologação também estiver contratada.'
+    ]},
+  {id:'homologacao',nome:'Homologação junto à concessionária',
+    escopo:'elaboração do projeto elétrico, emissão da Anotação de Responsabilidade Técnica (ART), protocolo da solicitação de acesso, acompanhamento do parecer de acesso e pedido da vistoria final junto à CONCESSIONÁRIA, para adesão ao Sistema de Compensação de Energia Elétrica previsto na Lei nº 14.300/2022',
+    condicoes:[
+      'O responsável técnico é o engenheiro eletricista Felipe Eduardo Pamplona de Sousa Nascimento, em nome de quem será emitida a ART.',
+      'Para o início do serviço, o CONTRATANTE entrega à CONTRATADA conta de energia recente da unidade consumidora, RG ou CNH e CPF, procuração assinada que autorize a CONTRATADA a representá-lo perante a CONCESSIONÁRIA e fotos dos equipamentos instalados e do padrão de entrada.',
+      'Com a documentação completa, a CONTRATADA elabora o projeto elétrico, emite a ART e solicita o protocolo à CONCESSIONÁRIA em até 96 (noventa e seis) horas úteis.',
+      'Os prazos de emissão do protocolo, do parecer de acesso, da obra na rede e da vistoria final pertencem à CONCESSIONÁRIA e não dependem da CONTRATADA. O atraso da CONCESSIONÁRIA não caracteriza descumprimento deste contrato pela CONTRATADA.',
+      'Se o parecer de acesso indicar necessidade de obra na rede de distribuição, o CONTRATANTE decide se participa da obra, arcando com a participação financeira que a CONCESSIONÁRIA eventualmente cobrar, ou se cancela a solicitação. O custo e o prazo da obra não geram ônus nem responsabilidade para a CONTRATADA.',
+      'O parecer reprovado por falha no envio é corrigido e reenviado pela CONTRATADA sem custo adicional. Somente a primeira reprovação técnica da vistoria final pode gerar orçamento ao CONTRATANTE; as seguintes são corrigidas pela CONTRATADA sem custo, inclusive de material e mão de obra.',
+      'A placa de advertência exigida pela CONCESSIONÁRIA junto ao padrão de entrada é providenciada pelo CONTRATANTE.'
+    ]},
+  {id:'padraoEntrada',nome:'Adequação do padrão de entrada',
+    escopo:'instalação ou adequação do padrão de entrada de energia conforme as normas da CONCESSIONÁRIA',
+    condicoes:['O material do padrão de entrada só está incluído quando descrito no detalhamento deste contrato. A ligação ou religação pela CONCESSIONÁRIA segue os prazos dela.']},
+  {id:'telhado',nome:'Vistoria e correção de goteiras',
+    escopo:'vistoria do telhado nos pontos de fixação do sistema fotovoltaico e vedação das goteiras ligadas à instalação solar',
+    condicoes:['A correção se limita aos pontos de fixação do sistema fotovoltaico. Goteiras em outras partes do telhado e reforma da cobertura são orçadas à parte.']},
+  {id:'redeEletrica',nome:'Diagnóstico da rede elétrica',
+    escopo:'inspeção da instalação elétrica do imóvel, com medições e laudo dos problemas encontrados',
+    condicoes:['A execução das correções apontadas no laudo não está incluída neste serviço e é orçada à parte.']}
+];
+var PAGTO_PARCELADO=['Cartão de crédito parcelado','Boleto parcelado'];
+function camposPrestacao(){
+  var marcado=function(ids){ return function(v){ return ids.some(function(id){ return v['sv_'+id]; }); }; };
+  return [{key:'secServicos',label:'Serviços contratados',type:'secao'}]
+    .concat(SERVICOS_PRESTACAO.map(function(s){ return {key:'sv_'+s.id,label:s.nome,type:'checkbox',default:false,rebuild:true}; }))
+    .concat([
+      {key:'secDetalhes',label:'Detalhes',type:'secao'},
+      {key:'detalhamento',label:'Detalhamento (equipamentos, quantidades, observações; opcional)',type:'text',default:''},
+      {key:'potenciaKwp',label:'Potência do sistema (kWp, opcional)',type:'number',default:''},
+      {key:'unidadeConsumidora',label:'Nº da unidade consumidora (opcional)',type:'text',mask:'digitos',default:'',showIf:marcado(['homologacao','padraoEntrada','expansao'])},
+      {key:'prazoExecucao',label:'Quando os serviços são executados',type:'text',default:'em data agendada entre as partes'},
+      {key:'secPagamento',label:'Preço e pagamento',type:'secao'},
+      {key:'valorTotal',label:'Valor total (R$)',type:'number',default:''},
+      {key:'formaPagamento',label:'Forma de pagamento',type:'select',options:['À vista no Pix','À vista no boleto','À vista no cartão de débito','Cartão de crédito parcelado','Boleto parcelado','Entrada e saldo'],default:'À vista no Pix',rebuild:true},
+      {key:'parcelas',label:'Número de parcelas',type:'number',min:2,step:1,default:2,showIf:function(v){ return PAGTO_PARCELADO.indexOf(v.formaPagamento)!==-1; }},
+      {key:'valorEntrada',label:'Valor da entrada (R$)',type:'number',default:'',showIf:function(v){ return v.formaPagamento==='Entrada e saldo'; }},
+      {key:'momentoSaldo',label:'O saldo é pago',type:'text',default:'na conclusão dos serviços',showIf:function(v){ return v.formaPagamento==='Entrada e saldo'; }},
+      {key:'obsPagamento',label:'Observação sobre o pagamento (opcional)',type:'text',default:''},
+      {key:'dataContrato',label:'Data do contrato',type:'date',default:dateKey(new Date())}
+    ]);
+}
+
 var CONTRACT_TYPES=[
   {
     id:'monitoramento', title:'Monitoramento Remoto', tag:'Recorrente',
@@ -2137,7 +2226,12 @@ var CONTRACT_TYPES=[
     ],
     compose:composeRecibo
   },
-  {id:'prestacao', title:'Prestação de Serviço (Geral)', tag:'Em breve', sub:'Aguardando modelo Word atualizado.', disabled:true},
+  {
+    id:'prestacao', title:'Prestação de Serviços (Geral)', tag:'Pontual',
+    sub:'Contrato geral: marque um ou mais serviços (retirada e reinstalação, homologação, instalação, manutenção e outros), com valor total e forma de pagamento.',
+    fields:camposPrestacao(),
+    compose:composePrestacao
+  },
   {
     id:'procuracao', title:'Procuração', tag:'Jurídico',
     sub:'Procuração para representar o cliente perante concessionária de energia (ligação nova, microgeração distribuída, projeto elétrico etc).',
@@ -2190,7 +2284,7 @@ function renderCtypeGrid(){
   });
 }
 
-var TIPOS_CONTRATO_ASSINAVEIS={monitoramento:true,manutencao:true,recibo:true,procuracao:true,homologacao:true,vinculo_imovel:true};
+var TIPOS_CONTRATO_ASSINAVEIS={monitoramento:true,manutencao:true,recibo:true,procuracao:true,homologacao:true,vinculo_imovel:true,prestacao:true};
 
 // Mesmo critério que a Autentique usa pro e-mail do signatário (e o mesmo
 // replicado no Code.gs, em criarDocumentoNaAutentique_): exige "@" e um
@@ -2526,6 +2620,103 @@ function composeHomologacao(v,c){
   // page-break-before:always — mesmo motivo do composeMonitoramento acima.
   // Mesma disposição dele (CONTRATADA à esquerda), pra POSICOES_ASSINATURA_
   // do Code.gs poder reaproveitar as posições medidas pro monitoramento.
+  '<div style="page-break-before:always;padding-top:24px;">'+
+    '<p style="margin-top:24px;">'+escH(c.cidade)+'/PA, '+isoToBR(v.dataContrato)+'.</p>'+
+    '<div class="cp-sign">'+blocoAssinaturaContratada(v.dataContrato)+blocoAssinaturaContratante(c.nome)+'</div>'+
+  '</div>'
+  );
+}
+
+// Prestação de Serviços (Geral): as cláusulas são numeradas na hora, porque a
+// de condições específicas só existe quando algum serviço marcado tem condição.
+var ORDINAIS_CLAUSULA=['PRIMEIRA','SEGUNDA','TERCEIRA','QUARTA','QUINTA','SEXTA','SÉTIMA','OITAVA','NONA','DÉCIMA','DÉCIMA PRIMEIRA','DÉCIMA SEGUNDA'];
+function composePrestacao(v,c){
+  var marcados=SERVICOS_PRESTACAO.filter(function(s){ return v['sv_'+s.id]; });
+  if(!marcados.length) return '<p class="empty-inline">Marque pelo menos um serviço.</p>';
+  var valor=parseFloat(v.valorTotal)||0;
+  if(valor<=0) return '<p class="empty-inline">Informe o valor total.</p>';
+
+  var n=0, html='';
+  function clausula(titulo,itens){
+    n++;
+    html+='<div class="cp-clause-title">CLÁUSULA '+ORDINAIS_CLAUSULA[n-1]+' – '+titulo+'</div>';
+    itens.forEach(function(it,i){ html+='<p>'+n+'.'+(i+1)+'. '+it+'</p>'; });
+    return n;
+  }
+
+  var letras='abcdefghijklmnopqrstuvwxyz';
+  var potencia=parseFloat(v.potenciaKwp)>0?(' de <strong>'+escH(String(v.potenciaKwp).replace('.',','))+' kWp</strong>'):'';
+  var uc=v.unidadeConsumidora?(', unidade consumidora nº <strong>'+escH(v.unidadeConsumidora)+'</strong>'):'';
+  var objeto=['O presente contrato tem por objeto a prestação dos serviços listados abaixo no sistema de geração de energia solar fotovoltaica'+potencia+' do CONTRATANTE, localizado em '+escH(c.endereco)+uc+', atendido pela concessionária de distribuição de energia elétrica responsável pela unidade, doravante denominada <strong>CONCESSIONÁRIA</strong>:<br>'+
+    marcados.map(function(s,i){ return letras[i]+') <strong>'+s.nome+'</strong>: '+s.escopo+';'; }).join('<br>').replace(/;$/,'.')];
+  if(v.detalhamento) objeto.push('Detalhamento dos serviços: '+escH(String(v.detalhamento).replace(/[.\s]+$/,''))+'.');
+  objeto.push('Os serviços são executados '+escH(v.prazoExecucao||'em data agendada entre as partes')+'.');
+  clausula('DO OBJETO',objeto);
+
+  var condicoes=marcados.filter(function(s){ return s.condicoes; }).map(function(s){
+    return '<em>'+s.nome+'.</em>'+(s.condicoes.length===1?(' '+s.condicoes[0]):
+      ('<br>'+s.condicoes.map(function(txt,i){ return letras[i]+') '+txt; }).join('<br>')));
+  });
+  if(condicoes.length) clausula('DAS CONDIÇÕES ESPECÍFICAS DE CADA SERVIÇO',condicoes);
+
+  clausula('DAS OBRIGAÇÕES DA CONTRATADA',[
+    'Executar os serviços com zelo, utilizando técnicas e equipamentos adequados para sistemas fotovoltaicos.',
+    'Fornecer os Equipamentos de Proteção Individual (EPIs) necessários para a sua equipe, garantindo a segurança durante a execução do trabalho, especialmente em telhados.',
+    'Comunicar ao CONTRATANTE, antes de seguir, qualquer defeito encontrado ou necessidade de material não prevista neste contrato. A correção só é feita após a aprovação do orçamento pelo CONTRATANTE.',
+    'Entregar ao CONTRATANTE, ao fim dos serviços, registro fotográfico do que foi executado.'
+  ]);
+  var nPreco=n+3; // obrigações do contratante, exclusões, preço
+  clausula('DAS OBRIGAÇÕES DO CONTRATANTE',[
+    'Fornecer livre acesso ao local dos serviços nas datas e horários agendados com a CONTRATADA.',
+    'Fornecer as informações e os documentos necessários à execução dos serviços.',
+    'Efetuar o pagamento nas condições da Cláusula '+ORDINAIS_CLAUSULA[nPreco-1].charAt(0)+ORDINAIS_CLAUSULA[nPreco-1].slice(1).toLowerCase()+'.'
+  ]);
+  clausula('DAS EXCLUSÕES',[
+    'Materiais, equipamentos e serviços não descritos na Cláusula Primeira não estão incluídos neste contrato e são orçados à parte.',
+    'A CONTRATADA não garante a quantidade de energia gerada, que depende das condições climáticas.'
+  ]);
+
+  var pag, f=v.formaPagamento;
+  if(PAGTO_PARCELADO.indexOf(f)!==-1){
+    var np=Math.max(2,parseInt(v.parcelas,10)||2);
+    var parc=Math.floor(valor/np*100)/100;
+    var ult=Math.round((valor-parc*(np-1))*100)/100;
+    var meio=f==='Cartão de crédito parcelado'?'no cartão de crédito':'mensais e consecutivas por boleto';
+    pag='em <strong>'+np+' parcelas</strong> '+meio+': '+(parc===ult?(np+' de '+fmtMoney(parc)):((np-1)+' de '+fmtMoney(parc)+' e a última de '+fmtMoney(ult)));
+  } else if(f==='Entrada e saldo'){
+    var ent=Math.min(parseFloat(v.valorEntrada)||0,valor);
+    pag='sendo <strong>'+fmtMoney(ent)+'</strong> de entrada no fechamento deste contrato e o saldo de <strong>'+fmtMoney(Math.round((valor-ent)*100)/100)+'</strong> '+escH(v.momentoSaldo||'na conclusão dos serviços');
+  } else {
+    pag='à vista, '+({'À vista no Pix':'via Pix','À vista no boleto':'por boleto','À vista no cartão de débito':'no cartão de débito'}[f]||'')+', no fechamento deste contrato';
+  }
+  var preco=['Pelos serviços descritos neste contrato, o CONTRATANTE pagará à CONTRATADA o valor total de <strong>'+fmtMoney(valor)+'</strong> ('+valorPorExtenso(valor)+'), '+pag+'.'];
+  if(v.obsPagamento) preco.push(escH(String(v.obsPagamento).replace(/[.\s]+$/,''))+'.');
+  preco.push('Os orçamentos de correção ou de material previstos neste contrato são cobrados à parte.');
+  clausula('DO PREÇO E PAGAMENTO',preco);
+
+  clausula('DA DESISTÊNCIA',[
+    'O CONTRATANTE pode desistir dos serviços a qualquer tempo, mediante comunicação por escrito à CONTRATADA.',
+    'Na desistência, fica com a CONTRATADA o valor dos serviços já executados e dos materiais já adquiridos para este contrato. O valor pago além disso é devolvido ao CONTRATANTE; se o valor pago for menor, o CONTRATANTE paga a diferença à CONTRATADA.'
+  ]);
+  clausula('DA GARANTIA',[
+    'A CONTRATADA oferece garantia legal sobre a mão de obra dos serviços executados. Esta garantia não cobre defeitos de fabricação dos equipamentos (painéis, inversores etc.), danos causados por fenômenos da natureza, mau uso por parte do CONTRATANTE nem intervenção de terceiros no sistema.'
+  ]);
+  clausula('DA VIGÊNCIA',[
+    'O presente contrato vigora a partir da sua assinatura e se encerra com a conclusão de todos os serviços contratados.'
+  ]);
+  clausula('DO FORO',[
+    'Fica eleito o foro da comarca de '+escH(c.cidade)+'/PA para dirimir quaisquer dúvidas oriundas deste contrato.'
+  ]);
+
+  return(
+  '<h2>Contrato de Prestação de Serviços em Sistema Fotovoltaico</h2>'+
+  '<div class="cp-parties">'+
+    '<p><strong>CONTRATANTE:</strong> '+escH(c.nome)+', CPF/CNPJ '+escH(c.cpf)+', residente e domiciliado(a) em '+escH(c.endereco)+', doravante denominado(a) <strong>CONTRATANTE</strong>.</p>'+
+    '<p><strong>CONTRATADA:</strong> '+escH(CONTRATADA.nome)+', CNPJ '+escH(CONTRATADA.cnpj)+', com sede em '+escH(CONTRATADA.enderecoFull)+', doravante denominada <strong>CONTRATADA</strong>.</p>'+
+  '</div>'+
+  html+
+  // page-break-before:always e CONTRATADA à esquerda, como no monitoramento e
+  // na homologação: POSICOES_ASSINATURA_.prestacao (Code.gs) usa as mesmas posições.
   '<div style="page-break-before:always;padding-top:24px;">'+
     '<p style="margin-top:24px;">'+escH(c.cidade)+'/PA, '+isoToBR(v.dataContrato)+'.</p>'+
     '<div class="cp-sign">'+blocoAssinaturaContratada(v.dataContrato)+blocoAssinaturaContratante(c.nome)+'</div>'+
