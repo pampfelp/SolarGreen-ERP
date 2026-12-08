@@ -1,5 +1,5 @@
 // Supervisor de vendas: hora de Belém, etapas fora, pergunta de 1h30 e lote das
-// 17h30, lembretes 9h/13h/16h, cor do prazo com a Tentativa, fila de 25 dividida
+// 17h30, lembrete das 9h, cor do prazo com a Tentativa, fila de 25 dividida
 // entre etapas, validade dos avisos, mensagens por etapa e a cópia no Apps Script.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -47,13 +47,13 @@ assert.equal(R.horarioDaPergunta(B(2026,11,7,10,0)),B(2026,11,9,17,30));   // s�
 assert.equal(R.horarioDaPergunta(B(2026,11,8,23,59)),B(2026,11,9,17,30));  // domingo
 assert.equal(R.horarioDaPergunta(B(2026,11,9,0,30)),B(2026,11,9,2,0));     // madrugada de dia útil: 1h30 depois
 
-// ── Lembrete: 9h, 13h, 16h, seg a sex, com 1 h de folga ──
+// ── Lembrete: só 9h (era 9h/13h/16h até 08/12/2026), seg a sex, com 1 h de folga ──
 assert.equal(R.horarioDoLembrete(B(2026,11,5,8,59)),null);
 assert.equal(R.horarioDoLembrete(B(2026,11,5,9,0)).chave,'2026-11-05-9');
 assert.equal(R.horarioDoLembrete(B(2026,11,5,9,59)).chave,'2026-11-05-9');
 assert.equal(R.horarioDoLembrete(B(2026,11,5,10,0)),null);
-assert.equal(R.horarioDoLembrete(B(2026,11,5,13,14)).hora,13);
-assert.equal(R.horarioDoLembrete(B(2026,11,5,16,45)).hora,16);
+assert.equal(R.horarioDoLembrete(B(2026,11,5,13,14)),null);
+assert.equal(R.horarioDoLembrete(B(2026,11,5,16,45)),null);
 assert.equal(R.horarioDoLembrete(B(2026,11,7,9,5)),null);   // sábado
 
 // ── Pipelines e etapas fora ──
@@ -175,7 +175,7 @@ assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),Object.as
 assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),Object.assign({},lv,{proximoContatoEm:B(2026,11,6,9)}),PIPES,agora),false); // pôs data
 assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),null,PIPES,agora),false);       // lead excluído
 
-// ── Foco temporário (08/12 a 22/12/2026): lista só às 9h e só Retomar Contato ──
+// ── Foco temporário (08/12 a 22/12/2026): lista só com Retomar Contato; 9h continua depois ──
 // 07/12 segunda (antes), 09/12 quarta (dentro), 22/12 terça (último dia), 23/12 quarta (volta ao normal).
 assert.equal(R.emFoco(B(2026,12,7,23,59)),false);
 assert.equal(R.emFoco(B(2026,12,8,0,0)),true);
@@ -184,9 +184,9 @@ assert.equal(R.emFoco(B(2026,12,23,0,0)),false);
 assert.equal(R.horarioDoLembrete(B(2026,12,9,9,10)).chave,'2026-12-09-9');
 assert.equal(R.horarioDoLembrete(B(2026,12,9,13,10)),null);
 assert.equal(R.horarioDoLembrete(B(2026,12,22,16,10)),null);
-assert.equal(R.horarioDoLembrete(B(2026,12,7,13,10)).hora,13);          // antes do foco
-assert.equal(R.horarioDoLembrete(B(2026,12,23,13,10)).hora,13);         // volta ao normal
-assert.equal(R.horarioDoLembrete(B(2026,12,23,16,10)).hora,16);
+assert.equal(R.horarioDoLembrete(B(2026,12,23,9,10)).chave,'2026-12-23-9');   // depois do foco: 9h continua
+assert.equal(R.horarioDoLembrete(B(2026,12,23,13,10)),null);                // 13h e 16h não voltam
+assert.equal(R.horarioDoLembrete(B(2026,12,23,16,10)),null);
 assert.equal(R.etapaNaListaDeLembretes('Retomar Contato',B(2026,12,9,9)),true);
 assert.equal(R.etapaNaListaDeLembretes('retomar contato',B(2026,12,9,9)),true);
 assert.equal(R.etapaNaListaDeLembretes('Negociação',B(2026,12,9,9)),false);

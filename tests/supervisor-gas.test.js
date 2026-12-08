@@ -155,7 +155,7 @@ assert.equal(resumos[1].titulo,'Supervisão: Marcilene');
 assert.equal(resumos[1].corpo,'Marcilene tem 3 clientes para chamar agora.');
 assert.equal(resumos[1].tag,'supervisor-copia-v1');
 assert.equal(resumos[1].url,'index.html?supervisao=1');
-// c entrou na fila, mas na mesma volta recebeu a pergunta (um aviso por lead); às 13h fica fora.
+// c entrou na fila, mas na mesma volta recebeu a pergunta (um aviso por lead).
 assert.deepEqual(JSON.parse(props.SUPERVISOR_FILA).porVendedor,{v1:['b','c','e']});
 
 // ── 2) Nova volta no mesmo horário não repete nada ──
@@ -164,7 +164,7 @@ agoraMs=B(2026,11,5,9,15);
 C.supervisorVarrer();
 assert.deepEqual(tipos(),[]);
 
-// ── 3) Vendedor enviou para B (Tentativa, data limpa, pergunta às 11h30). 13h: B não volta, E troca de lembrete ──
+// ── 3) Vendedor enviou para B (Tentativa, data limpa, pergunta às 11h30). 13h: sem lista (só 9h desde 08/12) ──
 db.funil.b.Atividades=[{Tipo:'Tentativa de Contato',Em:iso(B(2026,11,5,10,0)),Observacao:''}];
 db.funil.b.SupervisorPerguntaEm=S.horarioDaPergunta(B(2026,11,5,10,0));
 db.notificacoes['supervisor_lembrete:b:2026-11-05-9'].resolvidaEm=B(2026,11,5,10,0);   // o navegador resolveu
@@ -175,19 +175,17 @@ assert.ok(db.notificacoes['supervisor_lembrete:b:2026-11-05-9'].resolvidaEm);
 pushes=[];
 agoraMs=B(2026,11,5,13,0);
 C.supervisorVarrer();
-assert.deepEqual(tipos(),['supervisor_lembrete:e']);
-assert.equal(pushes[0].notifId,'supervisor_lembrete:e:2026-11-05-13');
-assert.ok(apagados.indexOf('notificacoes/supervisor_lembrete:e:2026-11-05-9')!==-1);   // o das 9h sai do sininho
-assert.equal(db.funil.e.SupervisorAvisoId,'supervisor_lembrete:e:2026-11-05-13');
+assert.deepEqual(tipos(),[]);
+assert.equal(db.funil.e.SupervisorAvisoId,'supervisor_lembrete:e:2026-11-05-9');   // o das 9h segue no sininho
 
-// ── 4) Fora dos horários: nada de lembrete. 16h de novo; sábado não lembra ──
+// ── 4) Fora das 9h: nada de lembrete, nem às 16h; sábado não lembra ──
 pushes=[];
 agoraMs=B(2026,11,5,14,30);
 C.supervisorVarrer();
 assert.deepEqual(tipos(),[]);
 agoraMs=B(2026,11,5,16,10);
 C.supervisorVarrer();
-assert.deepEqual(tipos(),['supervisor_lembrete:e']);
+assert.deepEqual(tipos(),[]);
 pushes=[];
 agoraMs=B(2026,11,7,9,0);
 C.supervisorVarrer();

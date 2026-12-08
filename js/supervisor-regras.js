@@ -40,7 +40,8 @@
   var ORIGEM_SUPERVISOR = 'supervisor';
 
   var LIMITE_POR_VENDEDOR = 25;
-  var HORAS_LEMBRETE = [9, 13, 16];      // seg a sex
+  // Seg a sex. Era 9h, 13h e 16h; desde 08/12/2026 só 9h (pedido do Felipe).
+  var HORAS_LEMBRETE = [9];
   var JANELA_LEMBRETE_MS = HORA_MS;      // gatilho atrasado ainda manda dentro de 1 h
   var PERGUNTA_DEPOIS_MS = 90 * MIN_MS;  // 1h30 depois do Enviar
   var LOTE_HORA = 17, LOTE_MINUTO = 30;  // pergunta que passaria disso vai às 17h30
@@ -48,11 +49,10 @@
   var TIPOS_AVISO = { contato: 'supervisor_contato', lembrete: 'supervisor_lembrete', pergunta: 'supervisor_pergunta' };
 
   // Foco temporário da lista de lembretes (pedido do Felipe, 08/12/2026): de
-  // 08/12 a 22/12 a lista sai só às 9h e só com leads de Retomar Contato. A
-  // data marcada e a pergunta da próxima data seguem iguais. Em 23/12 volta ao
-  // normal sozinho; depois disso este bloco pode sair.
+  // 08/12 a 22/12 a lista só traz leads de Retomar Contato. A data marcada e a
+  // pergunta da próxima data seguem iguais. Em 23/12 a lista volta a trazer
+  // todas as etapas sozinha (o horário das 9h fica); depois este bloco pode sair.
   var FOCO_ETAPA = 'Retomar Contato';
-  var FOCO_HORAS = [9];
   var FOCO_DE = Date.UTC(2026, 11, 8, 3, 0);    // 08/12/2026 00:00 de Belém
   var FOCO_ATE = Date.UTC(2026, 11, 23, 3, 0);  // 23/12/2026 00:00 de Belém
 
@@ -129,14 +129,14 @@
     return msBelem(q.ano, q.mes, q.dia, LOTE_HORA, LOTE_MINUTO);
   }
 
-  // Horário de lembrete em que "agora" cai (9h, 13h ou 16h, seg a sex, com até
+  // Horário de lembrete em que "agora" cai (9h, seg a sex, com até
   // 1 h de folga para gatilho atrasado). null fora deles.
   function horarioDoLembrete(agoraMs) {
     if (!ehDiaUtil(agoraMs)) return null;
-    var p = partes(agoraMs), horas = emFoco(agoraMs) ? FOCO_HORAS : HORAS_LEMBRETE;
-    for (var i = horas.length - 1; i >= 0; i--) {
-      var ms = msBelem(p.ano, p.mes, p.dia, horas[i], 0);
-      if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + horas[i], hora: horas[i], ms: ms };
+    var p = partes(agoraMs);
+    for (var i = HORAS_LEMBRETE.length - 1; i >= 0; i--) {
+      var ms = msBelem(p.ano, p.mes, p.dia, HORAS_LEMBRETE[i], 0);
+      if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + HORAS_LEMBRETE[i], hora: HORAS_LEMBRETE[i], ms: ms };
     }
     return null;
   }
@@ -344,7 +344,7 @@
   }
 
   // Push único quando o mesmo vendedor tem vários avisos de uma vez (lembretes
-  // das 9h, 13h e 16h, lote das 17h30): um push por cliente enchia o celular
+  // das 9h, lote das 17h30): um push por cliente enchia o celular
   // (queixa de 05/11). Cada cliente continua no sininho com o seu botão.
   function textoDoResumo(tipos) {
     var n = tipos.length;
