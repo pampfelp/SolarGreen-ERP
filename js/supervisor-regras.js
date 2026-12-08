@@ -47,6 +47,15 @@
 
   var TIPOS_AVISO = { contato: 'supervisor_contato', lembrete: 'supervisor_lembrete', pergunta: 'supervisor_pergunta' };
 
+  // Foco temporário da lista de lembretes (pedido do Felipe, 08/12/2026): de
+  // 08/12 a 22/12 a lista sai só às 9h e só com leads de Retomar Contato. A
+  // data marcada e a pergunta da próxima data seguem iguais. Em 23/12 volta ao
+  // normal sozinho; depois disso este bloco pode sair.
+  var FOCO_ETAPA = 'Retomar Contato';
+  var FOCO_HORAS = [9];
+  var FOCO_DE = Date.UTC(2026, 11, 8, 3, 0);    // 08/12/2026 00:00 de Belém
+  var FOCO_ATE = Date.UTC(2026, 11, 23, 3, 0);  // 23/12/2026 00:00 de Belém
+
   // ── Texto ───────────────────────────────────────────────────────────────
   function normalizar(s) {
     return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -124,12 +133,18 @@
   // 1 h de folga para gatilho atrasado). null fora deles.
   function horarioDoLembrete(agoraMs) {
     if (!ehDiaUtil(agoraMs)) return null;
-    var p = partes(agoraMs);
-    for (var i = HORAS_LEMBRETE.length - 1; i >= 0; i--) {
-      var ms = msBelem(p.ano, p.mes, p.dia, HORAS_LEMBRETE[i], 0);
-      if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + HORAS_LEMBRETE[i], hora: HORAS_LEMBRETE[i], ms: ms };
+    var p = partes(agoraMs), horas = emFoco(agoraMs) ? FOCO_HORAS : HORAS_LEMBRETE;
+    for (var i = horas.length - 1; i >= 0; i--) {
+      var ms = msBelem(p.ano, p.mes, p.dia, horas[i], 0);
+      if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + horas[i], hora: horas[i], ms: ms };
     }
     return null;
+  }
+
+  // Foco temporário: o período está valendo? A etapa entra na lista de lembretes?
+  function emFoco(agoraMs) { return agoraMs >= FOCO_DE && agoraMs < FOCO_ATE; }
+  function etapaNaListaDeLembretes(nomeEtapa, agoraMs) {
+    return !emFoco(agoraMs) || normalizar(nomeEtapa) === normalizar(FOCO_ETAPA);
   }
 
   // ── Pipeline e etapa ────────────────────────────────────────────────────
@@ -258,6 +273,7 @@
       if (ativos.indexOf(v) === -1) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
       if (!s.noSupervisor || s.cor !== 'red' || !s.semData || perguntaPendente(l, pipelines, agoraMs)) return;
+      if (!etapaNaListaDeLembretes(l.etapa, agoraMs)) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
     });
@@ -304,7 +320,7 @@
     if (!s.noSupervisor) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
-    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData;
+    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData && etapaNaListaDeLembretes(lead.etapa, agoraMs);
     return false;
   }
 
@@ -359,6 +375,7 @@
     diasEntre: diasEntre, dataTextoMs: dataTextoMs,
     msDosCampos: msDosCampos, camposDoMs: camposDoMs, textoDataHora: textoDataHora, erroDaData: erroDaData,
     horarioDaPergunta: horarioDaPergunta, horarioDoLembrete: horarioDoLembrete,
+    emFoco: emFoco, etapaNaListaDeLembretes: etapaNaListaDeLembretes,
     pipelineDoSupervisor: pipelineDoSupervisor, idPipelineDoLead: idPipelineDoLead, etapaConfig: etapaConfig,
     etapaNoSupervisor: etapaNoSupervisor,
     dataProcessoMs: dataProcessoMs, inicioDoPrazoMs: inicioDoPrazoMs, corDoPrazo: corDoPrazo,

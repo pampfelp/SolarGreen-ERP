@@ -174,6 +174,37 @@ assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-04-16'),lv,PIPES
 assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),Object.assign({},lv,{atividades:[ativ('Tentativa de Contato',agora-MIN)]}),PIPES,agora),false); // enviou
 assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),Object.assign({},lv,{proximoContatoEm:B(2026,11,6,9)}),PIPES,agora),false); // pôs data
 assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'L','2026-11-05-9'),null,PIPES,agora),false);       // lead excluído
+
+// ── Foco temporário (08/12 a 22/12/2026): lista só às 9h e só Retomar Contato ──
+// 07/12 segunda (antes), 09/12 quarta (dentro), 22/12 terça (último dia), 23/12 quarta (volta ao normal).
+assert.equal(R.emFoco(B(2026,12,7,23,59)),false);
+assert.equal(R.emFoco(B(2026,12,8,0,0)),true);
+assert.equal(R.emFoco(B(2026,12,22,23,59)),true);
+assert.equal(R.emFoco(B(2026,12,23,0,0)),false);
+assert.equal(R.horarioDoLembrete(B(2026,12,9,9,10)).chave,'2026-12-09-9');
+assert.equal(R.horarioDoLembrete(B(2026,12,9,13,10)),null);
+assert.equal(R.horarioDoLembrete(B(2026,12,22,16,10)),null);
+assert.equal(R.horarioDoLembrete(B(2026,12,7,13,10)).hora,13);          // antes do foco
+assert.equal(R.horarioDoLembrete(B(2026,12,23,13,10)).hora,13);         // volta ao normal
+assert.equal(R.horarioDoLembrete(B(2026,12,23,16,10)).hora,16);
+assert.equal(R.etapaNaListaDeLembretes('Retomar Contato',B(2026,12,9,9)),true);
+assert.equal(R.etapaNaListaDeLembretes('retomar contato',B(2026,12,9,9)),true);
+assert.equal(R.etapaNaListaDeLembretes('Negociação',B(2026,12,9,9)),false);
+assert.equal(R.etapaNaListaDeLembretes('Negociação',B(2026,12,23,9)),true);
+{
+  const vermelho=(id,etapa,em)=>lead({id,etapa,transicoes:[entrou(etapa,em-10*DIA)]});
+  const dentro=B(2026,12,9,9,10), depois=B(2026,12,23,9,10);
+  const leadsF=[vermelho('r1','Retomar Contato',dentro),vermelho('n1','Negociação',dentro),vermelho('t1','Tentativa de Contato',dentro)];
+  assert.deepEqual(R.montarFila(leadsF,PIPES,['v1'],dentro),{v1:['r1']});
+  assert.deepEqual(R.montarFila(leadsF,PIPES,['v1'],depois).v1.slice().sort(),['n1','r1','t1']);
+  assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'n1','2026-12-09-9'),leadsF[1],PIPES,dentro),false);
+  assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'r1','2026-12-09-9'),leadsF[0],PIPES,dentro),true);
+  // Data marcada e pergunta não mudam no foco.
+  const marcadoF=B(2026,12,9,10,0), nc=lead({id:'n2',etapa:'Negociação',transicoes:[entrou('Negociação',dentro-DIA)],proximoContatoEm:marcadoF});
+  assert.equal(R.contatoNaHora(nc,PIPES,marcadoF-5*MIN,15*MIN),true);
+  assert.equal(R.avisoAindaVale(R.idAviso(T.contato,'n2',marcadoF),nc,PIPES,dentro),true);
+  assert.equal(R.avisoAindaVale(R.idAviso(T.pergunta,'n2',1),Object.assign({},nc,{proximoContatoEm:null}),PIPES,dentro),true);
+}
 assert.deepEqual(R.textoDoAviso(T.contato,{nome:'MARIA DA SILVA',etapa:'Negociação',temTelefone:true}),
   {titulo:'Falar com Maria hoje',corpo:'Negociação. A mensagem da etapa está pronta para enviar.'});
 assert.match(R.textoDoAviso(T.contato,{nome:'Maria',etapa:'Negociação',temTelefone:false}).corpo,/sem telefone/);
