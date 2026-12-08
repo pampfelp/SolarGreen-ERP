@@ -42,6 +42,13 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
   function num(n) { return Number(n || 0).toLocaleString('pt-BR'); }
+  // Valor gravado como número ou texto ("1198,8", "R$ 1.198,80").
+  function valorVenda(v) {
+    if (typeof v === 'number') return v;
+    var s = String(v == null ? '' : v).trim().replace(/R\$\s?/g, '');
+    if (s.indexOf(',') !== -1) s = s.replace(/\./g, '').replace(',', '.');
+    var n = parseFloat(s); return isNaN(n) ? 0 : n;
+  }
   function moeda(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function dataHora(ms) {
@@ -336,6 +343,8 @@
       });
       var vendeuId = new Set(), vendeuTel = new Set();
       L('vendas').forEach(function (v) {
+        // Venda de R$ 0 só segura custo de OS sem venda: o cliente não comprou.
+        if (!(valorVenda(v.Valor) > 0)) return;
         if (v.IdCliente) vendeuId.add(String(v.IdCliente));
         var k = R.fim8(v.TelefoneCliente);
         if (k.length === 8) vendeuTel.add(k);

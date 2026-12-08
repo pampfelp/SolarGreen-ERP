@@ -1154,7 +1154,10 @@
     // As vendas do "Cliente Teste 1" (da6dbd89) são aporte de sócios, não faturamento
     // de verdade — continuam aparecendo na lista/histórico, mas não entram em
     // nenhuma conta de faturamento, ticket médio ou meta.
-    vendasRecordsFaturamento=vendasRecords.filter(function(v){return v.idCliente!==ID_CLIENTE_APORTE_SOCIOS;});
+    // Venda de R$ 0 (OS sem venda, criada só para segurar o custo do serviço) também
+    // fica fora: não é venda em nº de vendas, ticket nem meta. O custo dela continua
+    // nos Custos, porque custosOperacao segue vendasTodas.
+    vendasRecordsFaturamento=vendasRecords.filter(function(v){return v.idCliente!==ID_CLIENTE_APORTE_SOCIOS&&v.valor>0;});
     // Qualquer venda lançada sob o Cliente Teste 1 é uma "gaveta" de custo de
     // escritório, não só uma canônica — sem isso, custo lançado numa
     // venda-gaveta diferente contava como custo de venda real.

@@ -14,7 +14,8 @@
   function vendasValidas(){
     var ceos={};dados.vendedores.forEach(function(v){if((v.Tipo||'').trim().toLowerCase()==='ceo')ceos[v.IdVendedor]=true;});
     return dados.vendas.map(function(v){var dt=data(v.DataVenda);return {id:v.IdVenda,cliente:v.IdCliente,vendedor:v.IdVendedor,dt:dt,dia:dt?chave(dt):'',valor:numero(v.Valor),nome:(v.NomeCliente||'').trim()};})
-      .filter(function(v){return v.id&&v.dt&&v.cliente!==ID_CLIENTE_APORTE_SOCIOS&&!ceos[v.vendedor];});
+      // valor>0: venda de R$ 0 só segura custo de OS sem venda, não é venda.
+      .filter(function(v){return v.id&&v.dt&&v.cliente!==ID_CLIENTE_APORTE_SOCIOS&&!ceos[v.vendedor]&&v.valor>0;});
   }
   function vendedoresAtivos(){
     return dados.vendedores.filter(function(v){

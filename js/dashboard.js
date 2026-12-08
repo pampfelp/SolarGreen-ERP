@@ -43,7 +43,10 @@
     var vendedor=document.getElementById('db-selVendedor').value,servico=document.getElementById('db-selServico').value;
     function passa(v){ if(from&&v.dateKey<from)return false; if(to&&v.dateKey>to)return false; if(vendedor!=='__all__'&&v.idVendedor!==vendedor)return false; if(servico!=='__all__'&&v.idServico!==servico)return false; return true; }
     var vendasTodas=vendasRecords.filter(passa);
-    var vendasFat=vendasTodas.filter(function(v){return v.idCliente!==ID_CLIENTE_APORTE_SOCIOS;});
+    // Venda de R$ 0 (OS sem venda, criada só para segurar o custo do serviço) não
+    // conta como venda: fica fora de nº de vendas, ticket e conversão. O custo dela
+    // continua no período, porque custosOp segue vendasTodas.
+    var vendasFat=vendasTodas.filter(function(v){return v.idCliente!==ID_CLIENTE_APORTE_SOCIOS&&v.valor>0;});
     var vendaIds={}; vendasTodas.forEach(function(v){vendaIds[v.idVenda]=true;});
     var custosOp=custosVendaRecords.filter(function(c){ return !vendasEscritorioIds[c.idVenda] && c.status.toLowerCase()==='pago' && vendaIds[c.idVenda]; });
     var custosEsc=custosVendaRecords.filter(function(c){

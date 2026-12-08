@@ -277,6 +277,8 @@
     var out=[];
     list.forEach(function(o){
       if(!o.IdVenda||o.IdCliente===ID_CLIENTE_APORTE_SOCIOS)return;
+      // Venda de R$ 0 só segura custo de OS sem venda: não conta na conversão.
+      if(!(window.SGUtil.parseBRNumber(o.Valor)>0))return;
       var dt=parseBRDate(o.DataVenda);
       if(!dt)return;
       out.push({idVenda:o.IdVenda,idCliente:o.IdCliente,idVendedor:o.IdVendedor,dt:dt,dateKey:dateKey(dt)});

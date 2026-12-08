@@ -22,7 +22,8 @@ const listas={
     {IdVenda:'2',IdCliente:'cliente',IdVendedor:'b',DataVenda:'01/10/2026',Valor:2000,NomeCliente:'Cliente B'},
     {IdVenda:'3',IdCliente:'cliente',IdVendedor:'c',DataVenda:'2026-10-01',Valor:500},
     {IdVenda:'4',IdCliente:'da6dbd89',IdVendedor:'a',DataVenda:'2026-10-01',Valor:800},
-    {IdVenda:'5',IdCliente:'cliente',IdVendedor:'a',DataVenda:'2026-09-01',Valor:1000}
+    {IdVenda:'5',IdCliente:'cliente',IdVendedor:'a',DataVenda:'2026-09-01',Valor:1000},
+    {IdVenda:'6',IdCliente:'outro',IdVendedor:'a',DataVenda:'2026-10-01',Valor:'0',NomeCliente:'OS sem venda'}
   ]
 };
 const RealDate=Date;
@@ -55,7 +56,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../js/faturamento.js'),'
   assert.equal(elemento('fat-meta').hidden,false);
   assert.equal(elemento('fat-hero').style['--fat-escala-valor'],'0.921'); // 85,7% faturado: numero quase no tamanho cheio
   assert.equal(elemento('fat-hero').style['--fat-escala-meta'],'0.366'); // e meta ja encolhida
-  assert.equal(elemento('fat-sales-count').textContent,'2'); // CEO e aporte excluídos
+  assert.equal(elemento('fat-sales-count').textContent,'2'); // CEO, aporte e venda de R$ 0 excluídos
   assert.equal(elemento('fat-ticket').textContent,'R$ 1.500,00');
   assert.match(elemento('fat-chart-canvas').innerHTML,/fat-line-expected/);
   assert.match(elemento('fat-chart-canvas').innerHTML,/fat-line-actual/);
