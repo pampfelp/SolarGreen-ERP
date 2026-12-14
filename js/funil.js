@@ -501,16 +501,22 @@
     var busca=normalizaBuscaFunil((document.getElementById('f-buscaGeral')||{}).value||'').trim();
     var pipe=pipelineCorrente();
     var idPipe=pipe?pipe.IdPipeline:'';
-    var allPeriod=funilRecords.filter(function(r){
+    // semData: mesmos filtros, sem o período. O gráfico usa este, porque um
+    // lead que conversou no período e se mexeu de novo depois dele sairia
+    // do corte por última movimentação (2026-12-14).
+    var semData=funilRecords.filter(function(r){
       if(r.pipeline!==idPipe)return false; // cada aba mostra só os cards do seu pipeline
-      if(from&&r.dataProcessoKey<from)return false; if(to&&r.dataProcessoKey>to)return false;
       if(vend!=='__all__'&&r.idVendedor!==vend)return false;
       if(!origemCombina(r.idCliente,origem))return false;
       if(busca&&textoBuscavelLead(r).indexOf(busca)===-1)return false;
       return true;
     });
+    var allPeriod=semData.filter(function(r){
+      if(from&&r.dataProcessoKey<from)return false; if(to&&r.dataProcessoKey>to)return false;
+      return true;
+    });
     var byStage=etapa==='__all__'?allPeriod:allPeriod.filter(function(r){return r.etapa===etapa;});
-    return{allPeriod:allPeriod,byStage:byStage};
+    return{allPeriod:allPeriod,byStage:byStage,semData:semData};
   }
 
   function origemCombina(idCliente,origem){
@@ -2224,23 +2230,31 @@
       return;
     }
     chartAnchorDay=null;
-    var f=refreshKpisAndTable();renderChart(f.allPeriod);
+    var f=refreshKpisAndTable();renderChart(f.semData);
   }
 
-  // ← O gráfico agora agrupa por dataProcessoKey também, pra ficar consistente
-  // com o filtro (senão apareceriam dias fora do período selecionado).
+  // Barra = conversas do dia, pela mesma regra do card "Conversas" (no máx. 1
+  // por lead por dia; Novo Lead, Tentativa e Perdido não contam; WhatsApp e
+  // Ligação contam). Pedido do Felipe em 2026-12-14: antes a barra contava
+  // cada lead só no dia da ÚLTIMA movimentação, então quem conversou num dia
+  // e se mexeu depois sumia daquela barra (print: barra 18, card 31). A lista
+  // abaixo continua pela última movimentação (decisão dele, mesma data).
   function renderChart(records){
     var container=document.getElementById('f-chartBars');
-    if(!records.length){container.innerHTML='<div class="chart-empty">Nenhum dado no período</div>';return;}
-    var byDay={},minDt=null,maxDt=null;
-    records.forEach(function(r){
-      var k=r.dataProcessoKey,dtRef=r.dataProcesso||r.dt;
-      byDay[k]=(byDay[k]||0)+1;
-      if(!minDt||dtRef<minDt)minDt=dtRef;
-      if(!maxDt||dtRef>maxDt)maxDt=dtRef;
+    var from=document.getElementById('f-dateFrom').value,to=document.getElementById('f-dateTo').value;
+    var pipe=pipelineCorrente();
+    var etapasPerdido=(pipe&&pipe.Etapas||[]).filter(function(e){return e.Papel==='perdido';}).map(function(e){return e.Nome;});
+    var lista=window.SGUtil.calcularConversasPropostas(records,from,to,[],etapasPerdido).conversaLista;
+    if(!lista.length){container.innerHTML='<div class="chart-empty">Nenhuma conversa no período</div>';document.getElementById('f-chartSub').textContent='no máx. 1 por lead, por dia';return;}
+    var byDay={},minK=null,maxK=null;
+    lista.forEach(function(c){
+      byDay[c.dia]=(byDay[c.dia]||0)+1;
+      if(!minK||c.dia<minK)minK=c.dia;
+      if(!maxK||c.dia>maxK)maxK=c.dia;
     });
-    var days=[],cursor=new Date(minDt.getFullYear(),minDt.getMonth(),minDt.getDate()),end=new Date(maxDt.getFullYear(),maxDt.getMonth(),maxDt.getDate());
-    while(cursor<=end){var k=dateKey(cursor);days.push({k:k,label:String(cursor.getDate()).padStart(2,'0')+'/'+String(cursor.getMonth()+1).padStart(2,'0'),count:byDay[k]||0});cursor.setDate(cursor.getDate()+1);}
+    // Dias como AAAA-MM-DD em UTC: a chave já vem no dia de Belém, sem fuso da máquina.
+    var days=[],cursor=new Date(minK+'T00:00:00Z'),end=new Date(maxK+'T00:00:00Z');
+    while(cursor<=end){var k=cursor.toISOString().slice(0,10);days.push({k:k,label:k.slice(8,10)+'/'+k.slice(5,7),count:byDay[k]||0});cursor.setUTCDate(cursor.getUTCDate()+1);}
     var maxVal=Math.max.apply(null,days.map(function(d){return d.count;}))||1;
     var html='';
     days.forEach(function(day){
@@ -2250,7 +2264,7 @@
     container.innerHTML=html;
     container.querySelectorAll('.chart-col').forEach(function(col){col.addEventListener('click',function(e){var k=col.getAttribute('data-day');if(!k)return;selectChartDay(k,e.shiftKey);});});
     highlightChartSelection();
-    document.getElementById('f-chartSub').textContent=days.length+' dia(s) · '+records.length+' lead(s) · data da última movimentação';
+    document.getElementById('f-chartSub').textContent=days.length+' dia(s) · '+lista.length+' conversa(s) · no máx. 1 por lead, por dia';
   }
 
   var chartAnchorDay=null;
