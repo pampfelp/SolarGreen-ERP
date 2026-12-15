@@ -459,10 +459,13 @@
     var dpFrom=filtered.from?new Date(filtered.from+'T00:00:00'):new Date(ctx.ano,ctx.mes-1,1);
     var dpTo=filtered.to?new Date(filtered.to+'T00:00:00'):new Date(ctx.ano,ctx.mes,0);
     var dp=countDiasUteis(dpFrom,dpTo),dd=na*dp;
-    renderSimples('fcTotalDia',div(pT,dd));renderSimples('fcRestanteDia',div(pR,dd));
-    var ds=dp>0?'÷ '+na+' × '+dp+' dia(s) útil(eis) do período':'sem dias úteis no período';
-    document.getElementById('fcTotalDiaSub').textContent=ds;document.getElementById('fcRestanteDiaSub').textContent=ds;
-    document.getElementById('fcPorDiaHint').textContent=(dp>0?'dividindo pelos '+dp+' dia(s) útil(eis) do período':'sem dias úteis no período')+(taxP?' · taxas projetadas':'');
+    // "Para o que falta" divide pelos dias úteis que faltam pro mês acabar, hoje
+    // incluído — a mesma conta da Meta diária (2026-12-15, pedido do Felipe).
+    var dr=ctx.diasUteisRestantes;
+    renderSimples('fcTotalDia',div(pT,dd));renderSimples('fcRestanteDia',div(pR,na*dr));
+    document.getElementById('fcTotalDiaSub').textContent=dp>0?'÷ '+na+' × '+dp+' dia(s) útil(eis) do período':'sem dias úteis no período';
+    document.getElementById('fcRestanteDiaSub').textContent=dr>0?'÷ '+na+' × '+dr+' dia(s) útil(eis) até o fim do mês':'mês encerrado';
+    document.getElementById('fcPorDiaHint').textContent='meta total: dias do período · o que falta: dias até o fim do mês'+(taxP?' · taxas projetadas':'');
     setUpdateClock();
     renderVendasTable(filtered.vendasTodas);
   }

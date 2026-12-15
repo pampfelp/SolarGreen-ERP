@@ -637,7 +637,7 @@
       <div class="forecast-card"><div class="fc-head"><div class="fc-title">Para a meta total</div><div class="fc-sub" id="fcTotalVendedorSub">por vendedor</div></div><div class="forecast-steps"><div class="forecast-step"><div class="tag">Leads</div><div class="num" id="fcTotalVendedorLeads">0</div></div><div class="forecast-step"><div class="tag">Conversas</div><div class="num" id="fcTotalVendedorConversas">0</div></div><div class="forecast-step"><div class="tag">Propostas</div><div class="num" id="fcTotalVendedorPropostas">0</div></div><div class="forecast-step"><div class="tag">Vendas</div><div class="num" id="fcTotalVendedorVendas">0</div></div></div></div>
       <div class="forecast-card restante"><div class="fc-head"><div class="fc-title">Para o que falta</div><div class="fc-sub" id="fcRestanteVendedorSub">por vendedor</div></div><div class="forecast-steps"><div class="forecast-step"><div class="tag">Leads</div><div class="num" id="fcRestanteVendedorLeads">0</div></div><div class="forecast-step"><div class="tag">Conversas</div><div class="num" id="fcRestanteVendedorConversas">0</div></div><div class="forecast-step"><div class="tag">Propostas</div><div class="num" id="fcRestanteVendedorPropostas">0</div></div><div class="forecast-step"><div class="tag">Vendas</div><div class="num" id="fcRestanteVendedorVendas">0</div></div></div></div>
     </div>
-    <div class="section-head"><h2>Previsão por <span>vendedor ativo</span>, por dia útil do período</h2><div class="hint" id="fcPorDiaHint">dividindo pelos dias úteis do período</div></div>
+    <div class="section-head"><h2>Previsão por <span>vendedor ativo</span>, por dia útil</h2><div class="hint" id="fcPorDiaHint">dividindo pelos dias úteis do período</div></div>
     <div class="forecast-grid">
       <div class="forecast-card"><div class="fc-head"><div class="fc-title">Para a meta total</div><div class="fc-sub" id="fcTotalDiaSub">por vendedor, por dia</div></div><div class="forecast-steps"><div class="forecast-step"><div class="tag">Leads</div><div class="num" id="fcTotalDiaLeads">0</div></div><div class="forecast-step"><div class="tag">Conversas</div><div class="num" id="fcTotalDiaConversas">0</div></div><div class="forecast-step"><div class="tag">Propostas</div><div class="num" id="fcTotalDiaPropostas">0</div></div><div class="forecast-step"><div class="tag">Vendas</div><div class="num" id="fcTotalDiaVendas">0</div></div></div></div>
       <div class="forecast-card restante"><div class="fc-head"><div class="fc-title">Para o que falta</div><div class="fc-sub" id="fcRestanteDiaSub">por vendedor, por dia</div></div><div class="forecast-steps"><div class="forecast-step"><div class="tag">Leads</div><div class="num" id="fcRestanteDiaLeads">0</div></div><div class="forecast-step"><div class="tag">Conversas</div><div class="num" id="fcRestanteDiaConversas">0</div></div><div class="forecast-step"><div class="tag">Propostas</div><div class="num" id="fcRestanteDiaPropostas">0</div></div><div class="forecast-step"><div class="tag">Vendas</div><div class="num" id="fcRestanteDiaVendas">0</div></div></div></div>
@@ -1440,7 +1440,7 @@
         <th class="sortable" data-sort="tipo">Tipo<span class="arrow-sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></th>
         <th class="num sortable" data-sort="valor">Valor<span class="arrow-sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></th>
         <th class="sortable" data-sort="vencimento">Vencimento<span class="arrow-sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></th>
-        <th>Serviços inclusos</th>
+        <th>Já feito</th>
         <th class="sortable" data-sort="status">Status<span class="arrow-sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></th>
       </tr></thead>
       <tbody id="pl-tbody"></tbody>
@@ -1472,12 +1472,13 @@
     <div class="uform-field"><label>Vencimento</label><input type="date" id="pm-vencimento"></div>
     <div class="uform-field"><label>Status</label><select id="pm-status"><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option></select></div>
     <div class="uform-field">
-      <label>Serviços inclusos no plano</label>
+      <label>O que já foi feito</label>
+      <div style="margin-top:4px;font-size:11.5px;font-weight:500;color:var(--ink-faint);">Vistoria, limpeza e manutenção marcam sozinhas quando a OS é concluída. Você também pode marcar à mão.</div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-monitoramento" style="width:16px;height:16px;"> Monitoramento</label>
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-vistoria" style="width:16px;height:16px;"> Vistoria Diagnóstica</label>
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-limpeza" style="width:16px;height:16px;"> Limpeza</label>
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-manutencao" style="width:16px;height:16px;"> Manutenção Preventiva</label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-monitoramento" style="width:16px;height:16px;"> Monitoramento <span id="pm-monitoramento-os" style="font-size:11.5px;font-weight:500;color:var(--ink-faint);"></span></label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-vistoria" style="width:16px;height:16px;"> Vistoria Diagnóstica <span id="pm-vistoria-os" style="font-size:11.5px;font-weight:500;color:var(--ink-faint);"></span></label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-limpeza" style="width:16px;height:16px;"> Limpeza <span id="pm-limpeza-os" style="font-size:11.5px;font-weight:500;color:var(--ink-faint);"></span></label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;cursor:pointer;"><input type="checkbox" id="pm-manutencao" style="width:16px;height:16px;"> Manutenção Preventiva <span id="pm-manutencao-os" style="font-size:11.5px;font-weight:500;color:var(--ink-faint);"></span></label>
       </div>
     </div>
     <div class="uform-field" id="pm-campoCobranca">
@@ -2191,7 +2192,7 @@
 <script src="js/plano-regras.js?v=20261215a"></script>
 <script src="js/firestore-router.js?v=20261215a"></script>
 <script src="js/funil-contagem.js?v=20261203"></script>
-<script src="js/sg-auth.js?v=20261203"></script>
+<script src="js/sg-auth.js?v=20261215a"></script>
 <script src="js/dashboard.js?v=20261208a"></script>
 <script src="js/faturamento.js?v=20261208a"></script>
 <script src="js/ponto.js?v=20261111a"></script>

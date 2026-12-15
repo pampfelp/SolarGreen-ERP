@@ -24,6 +24,22 @@
   function fmtDateBR(d){ return window.SGUtil.fmtDateBR(d); }
   function dateKeyFromDate(d){ return window.SGUtil.dateKey(d); }
 
+  // Caixas do plano = o que já foi feito: marcado à mão OU por OS concluída do
+  // cliente no período (js/plano-regras.js). O automático é calculado na hora e
+  // nunca gravado, pra acompanhar a OS se ela mudar.
+  var osPorCliente={};
+  var CAIXAS_PLANO=[
+    {id:'pm-monitoramento',campo:'Monitoramento',rotulo:'Monitoramento'},
+    {id:'pm-vistoria',campo:'VistoriaDiagnostica',rotulo:'Vistoria'},
+    {id:'pm-limpeza',campo:'Limpeza',rotulo:'Limpeza'},
+    {id:'pm-manutencao',campo:'ManutencaoPreventiva',rotulo:'Manutenção'}
+  ];
+  function feitoPelasOS(p){ return window.SGPlanoRegras.feitoPelasOS(p,osPorCliente[p.IdCliente]); }
+  function feitosDoPlano(p){
+    var auto=feitoPelasOS(p);
+    return CAIXAS_PLANO.filter(function(c){return isMarcado(p[c.campo])||auto[c.campo];}).map(function(c){return c.rotulo;});
+  }
+
   function renderPaginacao(totalPaginas){
     var el=document.getElementById('pl-paginacao');
     if(!el)return;
@@ -106,11 +122,7 @@
       return;
     }
     tbody.innerHTML=pagina.map(function(p){
-      var servicos=[];
-      if(isMarcado(p.Monitoramento))servicos.push('Monitoramento');
-      if(isMarcado(p.VistoriaDiagnostica))servicos.push('Vistoria');
-      if(isMarcado(p.Limpeza))servicos.push('Limpeza');
-      if(isMarcado(p.ManutencaoPreventiva))servicos.push('Manutenção');
+      var servicos=feitosDoPlano(p);
       var ativo=(p.Status||'').trim().toLowerCase()==='ativo';
       var venc=parseBRDate(p.DiaVencimento);
       return '<tr class="ag-row-click" data-id="'+escapeHtml(p.IdPlano)+'">'+
@@ -159,11 +171,7 @@
     var p=planos.filter(function(x){return String(x.IdPlano)===String(idPlano);})[0];
     if(!p)return;
     editandoId=idPlano;
-    var servicos=[];
-    if(isMarcado(p.Monitoramento))servicos.push('Monitoramento');
-    if(isMarcado(p.VistoriaDiagnostica))servicos.push('Vistoria');
-    if(isMarcado(p.Limpeza))servicos.push('Limpeza');
-    if(isMarcado(p.ManutencaoPreventiva))servicos.push('Manutenção');
+    var servicos=feitosDoPlano(p);
     var ativo=(p.Status||'').trim().toLowerCase()==='ativo';
     var venc=parseBRDate(p.DiaVencimento);
     var dataAss=parseBRDate(p.DataAssinatura);
@@ -175,7 +183,7 @@
       '<div class="ad-row"><span class="dl">Valor</span><span class="dv">'+fmtMoney(p.Valor)+'</span></div>'+
       '<div class="ad-row"><span class="dl">Assinado em</span><span class="dv">'+(dataAss?fmtDateBR(dataAss):'—')+'</span></div>'+
       '<div class="ad-row"><span class="dl">Vencimento</span><span class="dv">'+(venc?fmtDateBR(venc):'—')+'</span></div>'+
-      '<div class="ad-row"><span class="dl">Serviços inclusos</span><span class="dv">'+(servicos.length?escapeHtml(servicos.join(', ')):'—')+'</span></div>'+
+      '<div class="ad-row"><span class="dl">Já feito</span><span class="dv">'+(servicos.length?escapeHtml(servicos.join(', ')):'—')+'</span></div>'+
     '</div>';
 
     window.SGViewPanel.abrir({
@@ -202,10 +210,13 @@
     var venc=p?parseBRDate(p.DiaVencimento):null;
     document.getElementById('pm-vencimento').value=venc?dateKeyFromDate(venc):'';
     document.getElementById('pm-status').value=p?(p.Status||'Ativo'):'Ativo';
-    document.getElementById('pm-monitoramento').checked=p?isMarcado(p.Monitoramento):false;
-    document.getElementById('pm-vistoria').checked=p?isMarcado(p.VistoriaDiagnostica):false;
-    document.getElementById('pm-limpeza').checked=p?isMarcado(p.Limpeza):false;
-    document.getElementById('pm-manutencao').checked=p?isMarcado(p.ManutencaoPreventiva):false;
+    var auto=p?feitoPelasOS(p):{};
+    CAIXAS_PLANO.forEach(function(c){
+      var caixa=document.getElementById(c.id),dia=auto[c.campo];
+      caixa.checked=!!dia||!!(p&&isMarcado(p[c.campo]));
+      caixa.disabled=!!dia; // vem da OS: pra desmarcar, é a OS que muda
+      document.getElementById(c.id+'-os').textContent=dia?'OS concluída em '+dia.split('-').reverse().join('/'):'';
+    });
     document.getElementById('pm-cobrancaMensal').checked=!!(p&&p.CobrancaMensal===true);
     mostrarCampoCobranca();
     document.getElementById('pm-excluirBtn').style.display=p?'block':'none';
@@ -225,8 +236,10 @@
     var tipo=document.getElementById('pm-tipo').value;
     if(!idCliente||!tipo){ var m=document.getElementById('pm-msg'); m.className='uform-msg error'; m.textContent='Cliente e tipo de assinatura são obrigatórios.'; m.onclick=null; return; }
 
-    // Regra compartilhada com a venda de Plano Anual (js/plano-regras.js).
-    var faltaEq=window.SGPlanoRegras.faltaEquatorial(clientesMap[idCliente]);
+    // Regra compartilhada com a venda de Plano Anual (js/plano-regras.js). Vale ao
+    // cadastrar ou trocar o cliente: marcar o que já foi feito num plano antigo não exige.
+    var planoAberto=editandoId?planos.filter(function(x){return String(x.IdPlano)===String(editandoId);})[0]:null;
+    var faltaEq=planoAberto&&planoAberto.IdCliente===idCliente?[]:window.SGPlanoRegras.faltaEquatorial(clientesMap[idCliente]);
     if(faltaEq.length){
       var m2=document.getElementById('pm-msg');
       m2.className='uform-msg error sg-msg-fix';
@@ -241,16 +254,15 @@
     var dataAssinatura=document.getElementById('pm-dataAssinatura').value;
     var diaVencimento=document.getElementById('pm-vencimento').value;
     var status=document.getElementById('pm-status').value;
-    var monitoramento=document.getElementById('pm-monitoramento').checked;
-    var vistoria=document.getElementById('pm-vistoria').checked;
-    var limpeza=document.getElementById('pm-limpeza').checked;
-    var manutencao=document.getElementById('pm-manutencao').checked;
     var cobrancaMensal=tipo==='Mensal'&&document.getElementById('pm-cobrancaMensal').checked;
 
     var ehNovo=!editandoId;
     var idPlano=editandoId||window.SGId.gerar();
     var registroAnterior=!ehNovo?planos.filter(function(p){return String(p.IdPlano)===String(idPlano);})[0]:null;
     var registroAnteriorCopia=registroAnterior?Object.assign({},registroAnterior):null;
+    // Caixa travada pela OS mantém o que estava gravado à mão (o automático não se grava).
+    function caixaMarcada(c){ var el=document.getElementById(c.id); return el.disabled?!!(registroAnterior&&isMarcado(registroAnterior[c.campo])):el.checked; }
+    var monitoramento=caixaMarcada(CAIXAS_PLANO[0]),vistoria=caixaMarcada(CAIXAS_PLANO[1]),limpeza=caixaMarcada(CAIXAS_PLANO[2]),manutencao=caixaMarcada(CAIXAS_PLANO[3]);
 
     function dataBRDe(iso){ if(!iso)return ''; var partes=iso.split('-'); return partes[2]+'/'+partes[1]+'/'+partes[0]; }
     var registroNovo={
@@ -388,6 +400,14 @@
       });
     });
     carregar();
+    // Escuta compartilhada com Agendamentos e Dashboard: sem leitura a mais.
+    window.SGFireReady.then(function(){
+      window.SGUtil.assinarColecao('agendamentos',function(lista){
+        osPorCliente={};
+        lista.forEach(function(a){ if(a.IdCliente)(osPorCliente[a.IdCliente]=osPorCliente[a.IdCliente]||[]).push(a); });
+        if(planos.length)render();
+      });
+    });
   }
 
   /**

@@ -37,18 +37,43 @@
     })[0] || null;
   }
 
-  // Serviços inclusos: os mesmos que a proposta do Plano Anual promete.
+  // As caixas do plano dizem o que JÁ FOI FEITO, não o que está incluso (Felipe,
+  // 2026-12-15). OS concluída marca sozinha; Monitoramento não tem OS, é manual.
+  var FEITO_POR_SERVICO = {
+    c2ad6230: ['VistoriaDiagnostica'],              // Vistoria de Diagnóstico
+    e1010a0f: ['Limpeza', 'ManutencaoPreventiva'],  // Limpeza + Manutenção preventiva
+    srv002: ['ManutencaoPreventiva']                // Manutenção Preventiva
+  };
+  var DIAS_ANTES_DA_ASSINATURA = 30; // a vistoria costuma vir antes da venda do plano
+
+  // { campo: data ISO da OS mais recente }, só das OS dentro do período do plano.
+  function feitoPelasOS(plano, agendamentos) {
+    var ini = paraIso(plano.DataAssinatura), fim = plano.TipoAssinatura === 'Anual' ? paraIso(plano.DiaVencimento) : '', feito = {};
+    if (ini) {
+      var d = ini.split('-');
+      ini = new Date(Date.UTC(d[0], d[1] - 1, d[2] - DIAS_ANTES_DA_ASSINATURA)).toISOString().slice(0, 10);
+    }
+    (agendamentos || []).forEach(function (a) {
+      var campos = FEITO_POR_SERVICO[a.IdServico], dia = paraIso(a['Data Inicio']);
+      if (!campos || a.IdCliente !== plano.IdCliente || !/^conclu[ií]d[oa]$/i.test(String(a['Status Agendamento'] || '').trim())) return;
+      if (!dia || (ini && dia < ini) || (fim && dia > fim)) return;
+      campos.forEach(function (c) { if (!feito[c] || dia > feito[c]) feito[c] = dia; });
+    });
+    return feito;
+  }
+
+  // Nasce sem nada marcado: o que já foi feito aparece pelas OS (feitoPelasOS).
   function planoDaVenda(v) {
     var d = String(v.dataVenda).split('-');
     return {
       IdPlano: v.idVenda, IdVenda: v.idVenda, IdCliente: v.idCliente, TipoAssinatura: 'Anual', Valor: parseFloat(v.valor) || 0,
       DataAssinatura: paraBR(v.dataVenda), DiaVencimento: paraBR([Number(d[0]) + 1, d[1], d[1] === '02' && d[2] === '29' ? '28' : d[2]].join('-')),
-      Status: 'Ativo', Monitoramento: true, VistoriaDiagnostica: true, Limpeza: true, ManutencaoPreventiva: true, CobrancaMensal: false
+      Status: 'Ativo', Monitoramento: false, VistoriaDiagnostica: false, Limpeza: false, ManutencaoPreventiva: false, CobrancaMensal: false
     };
   }
 
   var api = { ID_SERVICO_PLANO_ANUAL: ID_SERVICO_PLANO_ANUAL, faltaEquatorial: faltaEquatorial,
-    planoAnualVigente: planoAnualVigente, planoDaVenda: planoDaVenda };
+    planoAnualVigente: planoAnualVigente, planoDaVenda: planoDaVenda, feitoPelasOS: feitoPelasOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SGPlanoRegras = api;
 })(typeof window !== 'undefined' ? window : this);

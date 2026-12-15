@@ -242,7 +242,7 @@
       if(!el){
         el=document.createElement('div');
         el.id='sg-toast-global';
-        el.style.cssText='position:fixed;left:14px;right:14px;bottom:14px;max-width:420px;margin:0 auto;background:#003122;color:#fff;padding:13px 16px;border-radius:11px;font-size:13px;z-index:300;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:opacity .2s;opacity:0;';
+        el.style.cssText='position:fixed;left:14px;right:14px;bottom:14px;max-width:420px;margin:0 auto;background:#003122;color:#fff;padding:13px 16px;border-radius:11px;font-size:13px;z-index:300;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:opacity .2s;opacity:0;pointer-events:none;';
         document.body.appendChild(el);
       }
       el.style.background=erro?'#dc2626':'#003122';

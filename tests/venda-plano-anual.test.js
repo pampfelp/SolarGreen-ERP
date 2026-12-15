@@ -20,6 +20,18 @@ assert.equal(R.planoAnualVigente([pl({Status:'Inativo'})],'2026-12-15'),null);
 assert.equal(R.planoAnualVigente([pl({TipoAssinatura:'Mensal'})],'2026-12-15'),null);
 assert.ok(R.planoAnualVigente([pl({DiaVencimento:''})],'2026-12-15'),'sem vencimento, continua valendo');
 
+// ── O que já foi feito, pelas OS concluídas ──
+const os=(x)=>Object.assign({IdCliente:'ok',IdServico:'c2ad6230','Status Agendamento':'Concluído','Data Inicio':'2026-09-12'},x);
+const pf=(x)=>Object.assign({IdCliente:'ok',TipoAssinatura:'Anual',DataAssinatura:'10/09/2026',DiaVencimento:'10/09/2027'},x);
+assert.deepEqual(R.feitoPelasOS(pf(),[os()]),{VistoriaDiagnostica:'2026-09-12'});
+assert.deepEqual(R.feitoPelasOS(pf(),[os({IdServico:'e1010a0f','Data Inicio':'18/09/2026'})]),{Limpeza:'2026-09-18',ManutencaoPreventiva:'2026-09-18'},'data BR e as duas juntas');
+assert.deepEqual(R.feitoPelasOS(pf(),[os({IdServico:'srv002'})]),{ManutencaoPreventiva:'2026-09-12'});
+assert.deepEqual(R.feitoPelasOS(pf(),[os({'Status Agendamento':'Agendado'}),os({'Status Agendamento':'Cancelado'}),os({IdCliente:'outro'}),os({IdServico:'432b86ed'})]),{},'agendada, cancelada, de outro cliente ou outro serviço não marca');
+assert.deepEqual(R.feitoPelasOS(pf(),[os({'Data Inicio':'2026-08-11'})]),{VistoriaDiagnostica:'2026-08-11'},'30 dias antes da assinatura entra');
+assert.deepEqual(R.feitoPelasOS(pf(),[os({'Data Inicio':'2026-08-10'}),os({'Data Inicio':'2027-09-11'})]),{},'fora da janela do plano não entra');
+assert.deepEqual(R.feitoPelasOS(pf({TipoAssinatura:'Mensal',DiaVencimento:'10/09/2026'}),[os()]),{VistoriaDiagnostica:'2026-09-12'},'vencimento do Mensal não encerra o plano');
+assert.deepEqual(R.feitoPelasOS(pf({DataAssinatura:'',DiaVencimento:''}),[os()]),{VistoriaDiagnostica:'2026-09-12'});
+
 // ── Firestore em memória ──
 function montar(dados,falharCommit){
   const copia=JSON.parse(JSON.stringify(dados));
@@ -50,7 +62,7 @@ const base={clientes:{ok:completo,falta:{IdCliente:'falta',Nome:'Falta',CPFEquat
   assert.deepEqual(JSON.parse(JSON.stringify(Object.values(b.dados.planos))),[{
     IdPlano:'ven1',IdVenda:'ven1',IdCliente:'ok',TipoAssinatura:'Anual',Valor:978.8,
     DataAssinatura:'15/12/2026',DiaVencimento:'15/12/2027',Status:'Ativo',
-    Monitoramento:true,VistoriaDiagnostica:true,Limpeza:true,ManutencaoPreventiva:true,CobrancaMensal:false
+    Monitoramento:false,VistoriaDiagnostica:false,Limpeza:false,ManutencaoPreventiva:false,CobrancaMensal:false
   }]);
   assert.equal(r.plano.DiaVencimento,'15/12/2027');
 
