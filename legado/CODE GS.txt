@@ -7131,7 +7131,7 @@ function cobrancaInstalarGatilho() {
 //   supervisor_pergunta  1h30 depois do Enviar, ou às 17h30 do dia útil (o lote:
 //                        todas as que passariam disso saem juntas às 17h30); o
 //                        navegador grava a hora em SupervisorPerguntaEm.
-//   supervisor_lembrete  9h (era 9h/13h/16h até 08/12/2026), seg a sex: lead vermelho sem data, até 25
+//   supervisor_lembrete  9h (era 9h/13h/16h até 08/12/2026), seg a sex: lead vermelho sem data, até 40
 //                        por vendedor ativo por dia (fila sorteada uma vez por dia
 //                        em Script Properties, SUPERVISOR_FILA).
 // No lead fica SupervisorAvisoId, o aviso ainda pendente. A cada volta ele é
@@ -7149,7 +7149,7 @@ function cobrancaInstalarGatilho() {
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (até 25 por vendedor por dia). Nada aqui toca em DOM, rede
+ * vermelhos sem data (até 40 por vendedor por dia). Nada aqui toca em DOM, rede
  * ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
@@ -7185,7 +7185,7 @@ function cobrancaInstalarGatilho() {
   var TENTATIVA_ZERA_PRAZO = 'todas';
   var ORIGEM_SUPERVISOR = 'supervisor';
 
-  var LIMITE_POR_VENDEDOR = 25;
+  var LIMITE_POR_VENDEDOR = 40;  // era 25 até 15/12/2026 (pedido do Felipe)
   // Seg a sex. Era 9h, 13h e 16h; desde 08/12/2026 só 9h (pedido do Felipe).
   var HORAS_LEMBRETE = [9];
   var JANELA_LEMBRETE_MS = HORA_MS;      // gatilho atrasado ainda manda dentro de 1 h

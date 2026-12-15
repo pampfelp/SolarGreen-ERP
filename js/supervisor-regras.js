@@ -3,7 +3,7 @@
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (até 25 por vendedor por dia). Nada aqui toca em DOM, rede
+ * vermelhos sem data (até 40 por vendedor por dia). Nada aqui toca em DOM, rede
  * ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
@@ -39,7 +39,7 @@
   var TENTATIVA_ZERA_PRAZO = 'todas';
   var ORIGEM_SUPERVISOR = 'supervisor';
 
-  var LIMITE_POR_VENDEDOR = 25;
+  var LIMITE_POR_VENDEDOR = 40;  // era 25 até 15/12/2026 (pedido do Felipe)
   // Seg a sex. Era 9h, 13h e 16h; desde 08/12/2026 só 9h (pedido do Felipe).
   var HORAS_LEMBRETE = [9];
   var JANELA_LEMBRETE_MS = HORA_MS;      // gatilho atrasado ainda manda dentro de 1 h

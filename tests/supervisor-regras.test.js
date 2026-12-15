@@ -141,6 +141,7 @@ const base=[].concat(
 const fila=R.montarFila(base,PIPES,['v1','v2'],agora,25);
 assert.deepEqual(Object.keys(fila).sort(),['v1','v2']);
 assert.equal(fila.v1.length,25);
+assert.equal(R.LIMITE_POR_VENDEDOR,40);
 // rodada 1: Tentativa (datavelha, atraso 56), Gerar Proposta (39), Negociação (3); rodada 2 idem.
 assert.deepEqual(fila.v1.slice(0,6),['datavelha','g01','n02','t29','g00','n01']);
 assert.ok(fila.v1.indexOf('n02')!==-1&&fila.v1.indexOf('n00')!==-1);  // as 3 da Negociação entram
