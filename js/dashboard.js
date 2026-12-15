@@ -125,6 +125,14 @@
     });
   }
 
+  function temFaturamentoAntes(from){
+    var vendedor=document.getElementById('db-selVendedor').value,servico=document.getElementById('db-selServico').value;
+    return vendasRecords.some(function(v){
+      return v.dateKey<from&&v.valor>0&&v.idCliente!==ID_CLIENTE_APORTE_SOCIOS&&
+        (vendedor==='__all__'||v.idVendedor===vendedor)&&(servico==='__all__'||v.idServico===servico);
+    });
+  }
+
   function renderLineChart(vendasFat){
     var wrap=document.getElementById('db-lineWrap');
     if(!vendasFat.length){ wrap.innerHTML='<div class="chart-empty">Nenhum dado no período</div>'; return; }
@@ -132,7 +140,9 @@
     var dts=vendasFat.map(function(v){return v.dt.getTime();});
     var minDt=new Date(Math.min.apply(null,dts)),maxDt=new Date(Math.max.apply(null,dts));
     var fromVal=document.getElementById('db-dateFrom').value,toVal=document.getElementById('db-dateTo').value;
-    if(fromVal){var fd=parseISOSimples(fromVal); if(fd<minDt)minDt=fd;}
+    // Zeros antes do primeiro faturamento não aparecem (Felipe, 2026-12-15). Se já houve
+    // faturamento antes do período filtrado, o zero do começo é real e fica.
+    if(fromVal&&temFaturamentoAntes(fromVal)){var fd=parseISOSimples(fromVal); if(fd<minDt)minDt=fd;}
     if(toVal){var td=parseISOSimples(toVal); if(td>maxDt)maxDt=td;}
 
     var pontos=[],cursor=new Date(minDt.getFullYear(),minDt.getMonth(),minDt.getDate()),end=new Date(maxDt.getFullYear(),maxDt.getMonth(),maxDt.getDate());
@@ -159,7 +169,7 @@
     var areaD=pathD+' L'+x(n-1).toFixed(1)+','+(h-padB)+' L'+x(0).toFixed(1)+','+(h-padB)+' Z';
     var circles=pontosFinal.map(function(p,i){return '<circle class="linechart-dot" data-key="'+p.key+'" data-tokey="'+p.toKey+'" data-label="'+escapeHtml(p.label)+'" data-value="'+p.value+'" cx="'+x(i).toFixed(1)+'" cy="'+y(p.value).toFixed(1)+'" r="4"></circle>';}).join('');
     var passoLabel=Math.max(1,Math.ceil(n/10));
-    var labels=pontosFinal.map(function(p,i){ if(i%passoLabel!==0&&i!==n-1)return ''; return '<text class="linechart-label" x="'+x(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="middle">'+escapeHtml(p.label)+'</text>'; }).join('');
+    var labels=pontosFinal.map(function(p,i){ if(i!==n-1&&(i%passoLabel!==0||(n-1-i)*2<=passoLabel))return ''; return '<text class="linechart-label" x="'+x(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="middle">'+escapeHtml(p.label)+'</text>'; }).join('');
 
     wrap.innerHTML='<svg viewBox="0 0 '+w+' '+h+'" class="linechart-svg" preserveAspectRatio="none">'+
       '<path d="'+areaD+'" class="linechart-area"></path>'+
