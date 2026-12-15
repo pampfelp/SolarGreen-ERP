@@ -225,15 +225,8 @@
     var tipo=document.getElementById('pm-tipo').value;
     if(!idCliente||!tipo){ var m=document.getElementById('pm-msg'); m.className='uform-msg error'; m.textContent='Cliente e tipo de assinatura são obrigatórios.'; m.onclick=null; return; }
 
-    // O plano depende de saber acessar a fatura de energia (Equatorial) do
-    // titular — que pode ser uma pessoa diferente de quem assina o contrato.
-    // Desde 2026-11-16 o site da Equatorial entra com email e senha (o CPF
-    // serve pro "Primeiro acesso"); a data de nascimento passou a opcional.
-    var clienteDoPlano=clientesMap[idCliente]||{};
-    var faltaEq=[];
-    if(!String(clienteDoPlano.CPFEquatorial||'').trim())faltaEq.push('CPF do titular');
-    if(!String(clienteDoPlano.EmailEquatorial||'').trim())faltaEq.push('email de acesso');
-    if(!String(clienteDoPlano.SenhaEquatorial||'').trim())faltaEq.push('senha de acesso');
+    // Regra compartilhada com a venda de Plano Anual (js/plano-regras.js).
+    var faltaEq=window.SGPlanoRegras.faltaEquatorial(clientesMap[idCliente]);
     if(faltaEq.length){
       var m2=document.getElementById('pm-msg');
       m2.className='uform-msg error sg-msg-fix';
@@ -408,7 +401,10 @@
     if(_initialized)render();
   }
 
-  window.planosApp={init:init,atualizarClienteCache:atualizarClienteCache};
+  // Vendas chama depois de criar um plano: esta tela só busca os planos uma vez.
+  function recarregar(){ if(_initialized)carregar(); }
+
+  window.planosApp={init:init,atualizarClienteCache:atualizarClienteCache,recarregar:recarregar};
 })();
 
 

@@ -621,6 +621,7 @@
     var el=document.getElementById('vm-msg');
     el.className='uform-msg'+(erro?' error':'');
     el.textContent=texto||'';
+    el.onclick=null;
   }
 
   function opcoesClienteVenda(){
@@ -783,6 +784,24 @@
     var valor=document.getElementById('vm-valor').value;
     if(!idCliente||!idServico||!idVendedor||!dataVenda||!valor){ showVendaMsg('Preencha todos os campos.',true); return; }
 
+    // Venda de Plano Anual cria o plano em Planos, com a mesma exigência de lá
+    // (js/plano-regras.js). Cadastro ainda não carregado aqui (_parcial) não é
+    // cadastro vazio: quem confere nesse caso é a gravação.
+    var idPlanoAnual=window.SGPlanoRegras.ID_SERVICO_PLANO_ANUAL;
+    var clienteDaVenda=clientesMap[idCliente];
+    if(idServico===idPlanoAnual&&(!vendaAtual||vendaAtual.idServico!==idPlanoAnual)&&clienteDaVenda&&!clienteDaVenda._parcial){
+      var faltaEq=window.SGPlanoRegras.faltaEquatorial(clienteDaVenda);
+      if(faltaEq.length){
+        var msgEl=document.getElementById('vm-msg');
+        msgEl.className='uform-msg error sg-msg-fix';
+        msgEl.innerHTML='Plano Anual: falta no cadastro do cliente, conta Equatorial: '+faltaEq.join(', ')+' — <strong>clique aqui pra preencher no cadastro do cliente</strong>.';
+        msgEl.onclick=function(){
+          if(window.clientesApp&&window.clientesApp.abrirEdicao)window.clientesApp.abrirEdicao(idCliente);
+        };
+        return;
+      }
+    }
+
     var ehNovo=!vendaAtual;
     var idVenda=vendaAtual?vendaAtual.idVenda:window.SGId.gerar();
     var registroAnterior=vendaAtual?Object.assign({},vendaAtual):null;
@@ -812,6 +831,12 @@
         render();
         window.SGToast.mostrar((resp&&resp.erro)||'Não foi possível salvar — a alteração foi desfeita.',true);
         return;
+      }
+      if(resp.plano){
+        if(window.planosApp)window.planosApp.recarregar();
+        window.SGToast.mostrar('Venda salva e plano anual criado em Planos, com vencimento em '+resp.plano.DiaVencimento+'.');
+      }else if(resp.planoVigente){
+        window.SGToast.mostrar('Venda salva. O cliente já tem plano anual ativo'+(resp.planoVigente.DiaVencimento?' até '+resp.planoVigente.DiaVencimento:'')+', então nenhum plano novo foi criado.');
       }
       // se o servidor devolveu outro ID (ex: implantação do Code.gs desatualizada), corrige na hora
       if(resp.idVenda&&String(resp.idVenda)!==String(idVenda)){

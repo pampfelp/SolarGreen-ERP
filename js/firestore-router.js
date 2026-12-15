@@ -187,6 +187,22 @@
     }).catch(function(err){ return {ok:false, erro:err.message}; });
   }
 
+  /**
+   * Plano que nasce junto da venda de Plano Anual (2026-12-15). Aplica a regra
+   * da tela de Planos (js/plano-regras.js) sobre o cadastro lido na hora.
+   */
+  function planoParaVenda(p){
+    return Promise.all([
+      db().collection('clientes').doc(String(p.idCliente)).get(),
+      db().collection('planos').where('IdCliente','==',p.idCliente).get()
+    ]).then(function(r){
+      var falta=window.SGPlanoRegras.faltaEquatorial(r[0].exists?r[0].data():null);
+      if(falta.length)throw new Error('Venda não salva. Falta no cadastro do cliente, conta Equatorial: '+falta.join(', ')+'.');
+      var vigente=window.SGPlanoRegras.planoAnualVigente(snapshotToArray(r[1]),p.dataVenda);
+      return vigente?{planoVigente:vigente}:{plano:window.SGPlanoRegras.planoDaVenda(p)};
+    });
+  }
+
   function salvarVenda(p){
     var id=p.idVenda;
     if(!id) return Promise.resolve({ok:false,erro:'idVenda é obrigatório.'});
@@ -198,6 +214,7 @@
     // não decidida, e continua elegível ao vínculo automático da Cobrança.
     if(Array.isArray(p.osVinculadas))doc.OsVinculadas=p.osVinculadas;
     var ref=db().collection('vendas').doc(id);
+    var doPlano={};
     // Checa existência ANTES de gravar pra saber se é criação ou edição — a
     // automação de demandas administrativas só roda na criação (editar o
     // valor de uma venda antiga não pode gerar as mesmas demandas de novo).
@@ -205,9 +222,20 @@
     return Promise.all([ref.get(),extraNomeCliente(p.idCliente)]).then(function(r){
       var snap=r[0]; Object.assign(doc,r[1]);
       var ehNovo=!snap.exists;
-      // merge: editar a venda pelo modal não pode apagar OsVinculadas, que o modal
-      // só reenvia quando o bloco "Quitar OS" aparece.
-      return ref.set(doc,{merge:true}).then(function(){
+      // Só quando a venda PASSA a ser de Plano Anual: corrigir uma venda antiga não
+      // exige os dados da Equatorial nem mexe no plano que já existe.
+      var idPlanoAnual=window.SGPlanoRegras.ID_SERVICO_PLANO_ANUAL;
+      var virouPlano=p.idServico===idPlanoAnual&&(ehNovo||snap.data().IdServico!==idPlanoAnual);
+      return (virouPlano?planoParaVenda(p):Promise.resolve({})).then(function(res){
+        doPlano=res;
+        // Mesmo lote: ou grava a venda e o plano, ou nenhum dos dois.
+        // merge: editar a venda pelo modal não pode apagar OsVinculadas, que o modal
+        // só reenvia quando o bloco "Quitar OS" aparece.
+        var lote=db().batch();
+        lote.set(ref,doc,{merge:true});
+        if(res.plano)lote.set(db().collection('planos').doc(res.plano.IdPlano),res.plano);
+        return lote.commit();
+      }).then(function(){
         if(!ehNovo)return null;
         return gerarDemandasAdmDaVenda(p).catch(function(err){
           // A venda em si já está salva — uma falha na automação não pode
@@ -216,7 +244,7 @@
           return null;
         });
       });
-    }).then(function(){ return {ok:true,idVenda:id}; })
+    }).then(function(){ return Object.assign({ok:true,idVenda:id},doPlano); })
       .catch(function(err){ return {ok:false,erro:err.message}; });
   }
 
