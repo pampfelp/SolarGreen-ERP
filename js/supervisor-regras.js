@@ -261,8 +261,9 @@
    * Até `limite` leads por vendedor ativo, divididos entre as etapas: uma
    * rodada pega o mais vermelho de cada etapa, a próxima o segundo, e assim
    * por diante. A etapa cujo mais vermelho está mais atrasado começa a rodada.
-   * Lead com pergunta da próxima data pendente fica fora: ela já pede a mesma
-   * coisa. Devolve { idVendedor: [idLead, ...] } na ordem de escolha.
+   * Pergunta da próxima data sem resposta não tira o lead da lista (pedido do
+   * Felipe, 15/12/2026): antes ele vencia e ficava esquecido.
+   * Devolve { idVendedor: [idLead, ...] } na ordem de escolha.
    */
   function montarFila(leads, pipelines, idsVendedoresAtivos, agoraMs, limite) {
     var max = limite || LIMITE_POR_VENDEDOR;
@@ -272,7 +273,7 @@
       var v = String(l.idVendedor || '');
       if (ativos.indexOf(v) === -1) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
-      if (!s.noSupervisor || s.cor !== 'red' || !s.semData || perguntaPendente(l, pipelines, agoraMs)) return;
+      if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;
       if (!etapaNaListaDeLembretes(l.etapa, agoraMs)) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
@@ -322,11 +323,6 @@
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
     if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData && etapaNaListaDeLembretes(lead.etapa, agoraMs);
     return false;
-  }
-
-  function perguntaPendente(lead, pipelines, agoraMs) {
-    var a = lerIdAviso(lead.avisoId);
-    return !!a && a.tipo === TIPOS_AVISO.pergunta && avisoAindaVale(lead.avisoId, lead, pipelines, agoraMs);
   }
 
   // Título e corpo que o vendedor vê no sininho e no push (texto interno, não vai ao cliente).
@@ -380,7 +376,7 @@
     etapaNoSupervisor: etapaNoSupervisor,
     dataProcessoMs: dataProcessoMs, inicioDoPrazoMs: inicioDoPrazoMs, corDoPrazo: corDoPrazo,
     temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, montarFila: montarFila,
-    idAviso: idAviso, lerIdAviso: lerIdAviso, contatoNaHora: contatoNaHora, avisoAindaVale: avisoAindaVale, perguntaPendente: perguntaPendente,
+    idAviso: idAviso, lerIdAviso: lerIdAviso, contatoNaHora: contatoNaHora, avisoAindaVale: avisoAindaVale,
     textoDoAviso: textoDoAviso, textoDoResumo: textoDoResumo, textoDaCopia: textoDaCopia
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

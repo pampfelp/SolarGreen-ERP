@@ -153,8 +153,7 @@ assert.equal(fila.v1.filter(id=>id[0]==='t'||id==='datavelha').length,20);   // 
 assert.deepEqual(fila.v2,['r03','r02','r01','r00']);  // r00: 3 dias, vermelho a partir de 3
 assert.equal(R.montarFila(base,PIPES,['v1'],agora,3).v1.length,3);
 const comPergunta=base.map(x=>x.id==='datavelha'?Object.assign({},x,{avisoId:'supervisor_pergunta:datavelha:1'}):x);
-assert.equal(R.montarFila(comPergunta,PIPES,['v1'],agora).v1.indexOf('datavelha'),-1);   // pergunta pendente já pede a data
-assert.equal(R.perguntaPendente(lead({avisoId:'supervisor_lembrete:L:2026-11-05-9'}),PIPES,agora),false);
+assert.equal(R.montarFila(comPergunta,PIPES,['v1'],agora).v1[0],'datavelha');   // pergunta sem resposta não tira da lista (15/12)
 assert.deepEqual(R.montarFila([],PIPES,['v1'],agora),{});
 
 // ── Avisos: id, validade e texto ──

@@ -202,4 +202,16 @@ assert.ok(db.notificacoes['supervisor_contato:a:'+B(2026,11,5,9,10)].resolvidaEm
 assert.equal(db.funil.e.SupervisorAvisoId,'supervisor_lembrete:e:2026-11-09-9');
 assert.ok(pushes.every(p=>p.para[0]==='v1'));
 
+// ── Vermelho com a pergunta da próxima data sem resposta volta à lista (15/12): o
+// lembrete entra no lugar e a pergunta antiga é encerrada ──
+reset();
+const velha='supervisor_pergunta:b:'+B(2026,10,27,11,30);
+db.funil.b.SupervisorAvisoId=velha;
+db.notificacoes[velha]={tipo:'supervisor_pergunta'};
+agoraMs=B(2026,11,5,9,0);
+C.supervisorVarrer();
+assert.ok(tipos().indexOf('supervisor_lembrete:b')!==-1);
+assert.equal(db.funil.b.SupervisorAvisoId,'supervisor_lembrete:b:2026-11-05-9');
+assert.ok(db.notificacoes[velha].resolvidaEm);
+
 console.log('supervisor-gas: ok');
