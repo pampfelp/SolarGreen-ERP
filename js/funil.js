@@ -2239,13 +2239,20 @@
   // cada lead só no dia da ÚLTIMA movimentação, então quem conversou num dia
   // e se mexeu depois sumia daquela barra (print: barra 18, card 31). A lista
   // abaixo continua pela última movimentação (decisão dele, mesma data).
+  // Em "Tudo" (nenhum período escolhido) o gráfico mostra só os últimos 30 dias, a
+  // mesma conta do botão "30 dias"; cards e lista seguem com tudo (Felipe, 2026-12-15).
   function renderChart(records){
     var container=document.getElementById('f-chartBars');
     var from=document.getElementById('f-dateFrom').value,to=document.getElementById('f-dateTo').value;
+    var prefixo='';
+    if(!periodoEscolhido){
+      var hoje=new Date(),ini=new Date(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()-29);
+      from=window.SGUtil.dateKey(ini);to=window.SGUtil.dateKey(hoje);prefixo='últimos 30 dias · ';
+    }
     var pipe=pipelineCorrente();
     var etapasPerdido=(pipe&&pipe.Etapas||[]).filter(function(e){return e.Papel==='perdido';}).map(function(e){return e.Nome;});
     var lista=window.SGUtil.calcularConversasPropostas(records,from,to,[],etapasPerdido).conversaLista;
-    if(!lista.length){container.innerHTML='<div class="chart-empty">Nenhuma conversa no período</div>';document.getElementById('f-chartSub').textContent='no máx. 1 por lead, por dia';return;}
+    if(!lista.length){container.innerHTML='<div class="chart-empty">Nenhuma conversa '+(prefixo?'nos últimos 30 dias':'no período')+'</div>';document.getElementById('f-chartSub').textContent='no máx. 1 por lead, por dia';return;}
     var byDay={},minK=null,maxK=null;
     lista.forEach(function(c){
       byDay[c.dia]=(byDay[c.dia]||0)+1;
@@ -2264,7 +2271,7 @@
     container.innerHTML=html;
     container.querySelectorAll('.chart-col').forEach(function(col){col.addEventListener('click',function(e){var k=col.getAttribute('data-day');if(!k)return;selectChartDay(k,e.shiftKey);});});
     highlightChartSelection();
-    document.getElementById('f-chartSub').textContent=days.length+' dia(s) · '+lista.length+' conversa(s) · no máx. 1 por lead, por dia';
+    document.getElementById('f-chartSub').textContent=(prefixo||days.length+' dia(s) · ')+lista.length+' conversa(s) · no máx. 1 por lead, por dia';
   }
 
   var chartAnchorDay=null;

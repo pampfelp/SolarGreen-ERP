@@ -25,7 +25,7 @@ const marker='  window.funilApp={';
 assert.ok(src.includes(marker));
 vm.runInNewContext(src.replace(marker,`  window.T={
     definir:function(l){funilRecords=l;funilPipelines=[{IdPipeline:'comercial',Etapas:[{Nome:'Novo Lead'},{Nome:'Retomar Contato'},{Nome:'Negociação',Papel:'proposta'},{Nome:'Perdido',Papel:'perdido'}]}];pipelineAtivo='comercial';},
-    filtrar:getFiltered, grafico:renderChart
+    filtrar:getFiltered, grafico:renderChart, escolher:function(v){periodoEscolhido=v;}
   };\n${marker}`),ctx);
 const T=ctx.window.T;
 const D='2026-12-09',D1='2026-12-10',D2='2026-12-11';
@@ -52,7 +52,8 @@ function barras(){
   return out;
 }
 
-// 1. Período "Tudo": barra de D = 31, igual ao card "Conversas" do dia.
+// 1. Período escolhido à mão: barra de D = 31, igual ao card "Conversas" do dia.
+T.escolher(true);
 el('f-dateFrom').value='';el('f-dateTo').value='';
 T.grafico(T.filtrar().semData);
 let b=barras();
@@ -76,4 +77,17 @@ assert.equal(b[D],31);
 el('f-dateFrom').value='2026-12-20';el('f-dateTo').value='2026-12-21';
 T.grafico(T.filtrar().semData);
 assert.match(el('f-chartBars').innerHTML,/Nenhuma conversa no período/);
+
+// 5. "Tudo": só os últimos 30 dias (hoje e os 29 anteriores), sem mexer nas datas do filtro.
+const dia=n=>{const h=new Date(),d=new Date(h.getFullYear(),h.getMonth(),h.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+T.definir([lead(1,[dia(90)]),lead(2,[dia(30)]),lead(3,[dia(29)]),lead(4,[dia(0)])]);
+el('f-dateFrom').value=dia(90);el('f-dateTo').value=dia(0);
+T.escolher(false);T.grafico(T.filtrar().semData);b=barras();
+assert.equal(Object.keys(b).length,30);assert.equal(b[dia(29)],1);assert.equal(b[dia(0)],1);assert.equal(b[dia(30)],undefined);
+assert.match(el('f-chartSub').textContent,/^últimos 30 dias · 2 conversa/);
+assert.equal(el('f-dateFrom').value,dia(90));
+T.escolher(true);T.grafico(T.filtrar().semData);b=barras();
+assert.equal(Object.keys(b).length,91,'período escolhido mostra tudo o que foi filtrado');
+T.definir([lead(1,[dia(90)])]);T.escolher(false);T.grafico(T.filtrar().semData);
+assert.match(el('f-chartBars').innerHTML,/Nenhuma conversa nos últimos 30 dias/);
 console.log('OK: barra = conversas do dia (31); lista do dia segue a última movimentação (20)');
