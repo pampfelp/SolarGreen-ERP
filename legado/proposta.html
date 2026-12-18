@@ -1550,11 +1550,13 @@ function renderBlock(b){
       '</div>'+
       '<div class="field"><label>Observação adicional</label><textarea onchange="_bc(\''+b.bId+'\',\'descricaoExtra\',this.value)" placeholder="Especificações, observações…">'+escH(b.descricaoExtra)+'</textarea></div>'+
       '<div class="plano-result">'+
-        '<div style="font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:rgba(255,255,255,.5);margin-bottom:10px;font-weight:700;">'+escH(mon.label)+' → Monitoramento '+fmtMoney(mon.valor)+'/mês</div>'+
+        '<div style="font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:rgba(255,255,255,.5);margin-bottom:10px;font-weight:700;">'+escH(mon.label)+'</div>'+
         '<div class="plano-result-grid">'+
           '<div class="pr-item destaque"><div class="pr-label">Valor Anual</div><div class="pr-val">'+fmtMoney(total)+'</div></div>'+
           '<div class="pr-item avista"><div class="pr-label">À Vista (10% desc.)</div><div class="pr-val">'+fmtMoney(avista)+'</div></div>'+
           '<div class="pr-item"><div class="pr-label">Valor Mensal (c/ carência)</div><div class="pr-val">'+fmtMoney(mensal)+'</div></div>'+
+          // Só na tela, para o vendedor: a impressão é montada à parte e não leva este valor.
+          '<div class="pr-item" data-so-vendedor style="grid-column:1/-1;"><div class="pr-label">Monitoramento mensal (só o vendedor vê, não sai no PDF)</div><div class="pr-val">12x de '+fmtMoney(mon.valor)+'</div></div>'+
         '</div>'+
         '<div class="plano-parcelas">Parcelamento disponível: até <strong>'+maxParc+'x</strong> · Valor por parcela: <strong>'+fmtMoney(total/maxParc)+'</strong></div>'+
         '<div class="plano-monitor-info">Inclui: 1 limpeza · 1 vistoria de diagnóstico · 1 manutenção · 12 meses de app de monitoramento · 12 meses de acompanhamento Solar Green</div>'+
