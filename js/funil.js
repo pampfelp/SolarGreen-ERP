@@ -1336,6 +1336,120 @@
   }
 
   /**
+   * "Fazer contato" no card do lead (2026-12-23, pedido do Felipe, como no
+   * Funil da Jornada do Milhão): a mensagem da tentativa atual da etapa, sem
+   * esperar o aviso do supervisor. Textos só em js/supervisor-mensagens.js.
+   * Aparece nas etapas do supervisor (Novo Lead e Serviço Agendado não têm
+   * texto aprovado).
+   */
+  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades}; }
+  function tentativaDoLead(r){ return window.SupervisorMensagens.numeroDaTentativa(leadParaMensagem(r)); }
+  function telefoneWaDoLead(r){ return SR().telefoneWa(telefoneClienteFor(r.idCliente)||r.telefoneCliente); }
+  function podeFazerContato(r){ return !!window.SupervisorMensagens&&pedeProximoContato(r.etapa,r.pipeline); }
+  function textoDoContato(r,tentativa){
+    // Nome cru do cadastro: nomeClienteFor devolve "—" ou pedaço do id quando falta.
+    var c=clientesMap[r.idCliente]||{};
+    return window.SupervisorMensagens.mensagem(r.etapa,{
+      nome:c['Nome Razao Social']||c.Nome||r.nomeCliente||'',
+      vendedor:(window.SG_SESSION||{}).nome||'', // quem manda assina
+      tentativa:tentativa
+    });
+  }
+
+  function abrirModalContato(idLead){
+    function el(x){ return document.getElementById('fct-'+x); }
+    function buscar(){ return funilRecords.filter(function(x){return String(x.id)===String(idLead);})[0]; }
+    var modal=document.getElementById('fContatoModal'), r=buscar();
+    if(!modal||!r||!podeFazerContato(r))return;
+    var atual=tentativaDoLead(r), total=Math.max(window.SupervisorMensagens.totalDeMensagens(r.etapa),atual), opcoes='';
+    for(var n=1;n<=total;n++)opcoes+='<option value="'+n+'">Tentativa '+n+(n<atual?' (feita)':n===atual?' (agora)':'')+'</option>';
+    el('sub').textContent=nomeClienteFor(r.idCliente)+', '+r.etapa;
+    el('tentativa').innerHTML=opcoes;
+    el('tentativa').value=String(atual);
+    el('texto').value=textoDoContato(r,atual);
+    // Só data que ainda vai chegar; a que passou já não vale.
+    preencherCampoProximoContato('fct',r.proximoContatoEm>Date.now()?r.proximoContatoEm:null);
+    var dataInicial=lerCampoProximoContato('fct');
+    var temTelefone=!!telefoneWaDoLead(r);
+    el('enviarBtn').disabled=!temTelefone;
+    el('msg').textContent=temTelefone?'':'Cliente sem telefone válido no cadastro. Corrija o cadastro para enviar.';
+    modal.classList.remove('hidden');
+
+    function fechar(){ modal.classList.add('hidden'); }
+    el('fecharBtn').onclick=fechar;
+    modal.onclick=function(e){ if(e.target===modal)fechar(); };
+    el('tentativa').onchange=function(){ el('texto').value=textoDoContato(r,Number(el('tentativa').value)); };
+    el('copiarBtn').onclick=function(){
+      var falhou=function(){ el('msg').textContent='Não foi possível copiar. Selecione o texto e copie.'; };
+      if(!navigator.clipboard){ falhou(); return; }
+      navigator.clipboard.writeText(el('texto').value).then(function(){ mostrarToastFunil('Texto copiado.'); }).catch(falhou);
+    };
+    el('enviarBtn').onclick=function(){
+      var lead=buscar();
+      if(!lead){ fechar(); return; }
+      if(lead.etapa!==r.etapa){ el('msg').textContent='O lead mudou de etapa. Feche e abra de novo para pegar a mensagem certa.'; return; }
+      var texto=el('texto').value.trim();
+      if(!texto){ el('msg').textContent='Escreva a mensagem antes de enviar.'; return; }
+      var preencheuData=!!(el('proximoData').value||el('proximoHora').value);
+      var proximoMs=lerCampoProximoContato('fct');
+      var erroData=preencheuData?SR().erroDaData(proximoMs,Date.now()):'';
+      if(erroData){ el('msg').textContent=erroData; return; }
+      // Abre antes de qualquer espera, senão o navegador bloqueia a janela.
+      window.open('https://wa.me/'+telefoneWaDoLead(lead)+'?text='+encodeURIComponent(texto),'_blank','noopener');
+      fechar();
+      registrarContatoDoCard(lead,Number(el('tentativa').value),proximoMs,preencheuData&&proximoMs===dataInicial);
+    };
+  }
+
+  /**
+   * Grava a Tentativa de Contato e a próxima data. Data que já estava marcada
+   * e não mudou fica como está, com o aviso dela; sem data, a pergunta do
+   * supervisor é agendada, igual ao Enviar do sininho.
+   */
+  function registrarContatoDoCard(lead,mensagem,proximoMs,dataMantida){
+    var idLead=lead.id, tentativa=tentativaDoLead(lead), proximoAntes=lead.proximoContatoEm;
+    var obs='Mensagem da etapa '+lead.etapa+' (tentativa '+tentativa+(mensagem!==tentativa?', texto da '+mensagem+'ª':'')+') aberta no WhatsApp pelo card.';
+    var nova={Tipo:SR().TIPO_TENTATIVA,Em:new Date().toISOString(),Observacao:obs};
+    // Muda o registro que estiver na lista agora (a escuta ao vivo pode ter trocado o objeto).
+    function aplicar(mudar){
+      var atual=funilRecords.filter(function(x){return String(x.id)===String(idLead);})[0];
+      if(!atual)return;
+      mudar(atual);
+      enriquecerComSLA([atual]);
+      if(window.SGSupervisor&&window.SGSupervisor.leadMudou)window.SGSupervisor.leadMudou(idLead,leadParaMensagem(atual));
+      _epoca.marcar();
+      render();
+      // Só redesenha se o card deste lead ainda estiver na tela (a falha pode chegar depois).
+      var painel=document.getElementById('viewDetalhe');
+      if(leadAtual&&String(leadAtual.id)===String(idLead)&&painel&&painel.classList.contains('active')&&document.getElementById('fv-fazerContatoBtn'))abrirVisualizacaoLead(idLead);
+    }
+    aplicar(function(x){
+      x.atividades=(x.atividades||[]).concat([nova]);
+      if(!dataMantida)x.proximoContatoEm=proximoMs;
+    });
+    var pergunta=proximoMs===null?SR().horarioDaPergunta(Date.now()):null;
+    mostrarToastFunil('Tentativa registrada. '+(pergunta?'Em '+SR().textoDataHora(pergunta)+' eu pergunto a próxima data.':'Próximo contato em '+SR().textoDataHora(proximoMs)+'.'));
+
+    function desfazerTentativa(motivo){
+      aplicar(function(x){ x.atividades=(x.atividades||[]).filter(function(a){return a!==nova;}); });
+      mostrarToastFunil(motivo,true);
+    }
+    apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:nova.Tipo,observacao:obs}).then(function(resp){
+      if(!resp||!resp.ok)desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.');
+    }).catch(function(err){ desfazerTentativa('Erro de conexão, tentativa não registrada: '+err.message); });
+    if(dataMantida)return;
+    function desfazerData(motivo){
+      aplicar(function(x){ x.proximoContatoEm=proximoAntes; });
+      mostrarToastFunil(motivo,true);
+    }
+    apiCall('atualizarProximoContatoFunil',{
+      idOportunidade:idLead, proximoContatoEm:proximoMs, supervisorPerguntaEm:pergunta, resolverAviso:lead.supervisorAvisoId||undefined
+    }).then(function(resp){
+      if(!resp||!resp.ok)desfazerData((resp&&resp.erro)||'Não foi possível salvar o próximo contato.');
+    }).catch(function(err){ desfazerData('Erro de conexão, próximo contato não salvo: '+err.message); });
+  }
+
+  /**
    * Colaboração ao vivo dentro do Funil (2026-08-25, pedido do Felipe —
    * teste escopado só nessa tela antes de pensar em levar pro resto do
    * sistema): `iniciarPresenca`/`pararPresenca` — enquanto o painel de
@@ -1443,7 +1557,12 @@
       });
     }
     var etapasOpts=etapasDoPipeline(r.pipeline).map(function(e){return '<option value="'+escapeHtml(e)+'" '+(e===r.etapa?'selected':'')+'>'+escapeHtml(e)+'</option>';}).join('');
-    var html='<div class="ad-section">'+
+    var contato=podeFazerContato(r);
+    var html=(contato?'<div class="ad-section" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">'+
+        '<div style="min-width:0;"><h4 style="margin:0;">Contato</h4><div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">Tentativa '+tentativaDoLead(r)+' nesta etapa</div></div>'+
+        '<button type="button" id="fv-fazerContatoBtn" class="connect-btn" style="flex:none;width:auto;">Fazer contato</button>'+
+      '</div>':'')+
+      '<div class="ad-section">'+
       '<div class="ad-row" style="margin-top:0;align-items:center;">'+
         '<span class="dl">Etapa</span>'+
         '<select id="fv-etapaSelect" style="font-family:var(--sans);font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:#fff;color:var(--ink);cursor:pointer;">'+etapasOpts+'</select>'+
@@ -1507,6 +1626,7 @@
         });
         document.getElementById('fv-prioridadeToggle').addEventListener('change',function(e){ atualizarPrioridade(r.id,e.target.checked); });
         document.getElementById('fv-inserirAtividadeBtn').addEventListener('click',function(){ abrirModalAtividade(r.id); });
+        if(contato)document.getElementById('fv-fazerContatoBtn').addEventListener('click',function(){ abrirModalContato(r.id); });
         var clienteLink=document.getElementById('fv-clienteLink');
         if(clienteLink){
           clienteLink.addEventListener('click',function(){

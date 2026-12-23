@@ -79,8 +79,16 @@
       if(!a.idOportunidade||n.resolvidaEm||_leads[n.id]||(a.tipo!==T.contato&&a.tipo!==T.lembrete))return;
       _leads[n.id]={};
       firebase.firestore().collection('funil').doc(String(a.idOportunidade)).get().then(function(d){
-        if(d.exists)_leads[n.id]=d.data();
+        if(d.exists)_leads[n.id]=Object.assign({},d.data(),{IdFunil:d.id});
       }).catch(function(err){ delete _leads[n.id]; console.warn('Supervisor: não leu o lead '+a.idOportunidade+': '+err.message); });
+    });
+  }
+
+  // Contato feito pelo card do Funil: o aviso já lido passa a contar essa
+  // tentativa, senão o lembrete repetiria a mesma mensagem.
+  function leadMudou(idLead,campos){
+    Object.keys(_leads).forEach(function(k){
+      if(String(_leads[k].IdFunil||'')===String(idLead))Object.assign(_leads[k],campos);
     });
   }
 
@@ -151,5 +159,5 @@
   }
   registrarAcoes();
 
-  window.SGSupervisor={pedirProximoContato:pedirProximoContato,enviar:enviar,perguntar:perguntar,preparar:preparar};
+  window.SGSupervisor={pedirProximoContato:pedirProximoContato,enviar:enviar,perguntar:perguntar,preparar:preparar,leadMudou:leadMudou};
 })();

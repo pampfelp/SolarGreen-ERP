@@ -127,6 +127,36 @@
   </div>
 </div>
 
+<!-- Fazer contato (2026-12-23): mensagem da etapa pelo card do lead (js/funil.js) -->
+<div class="modal-overlay hidden" id="fContatoModal">
+  <div class="modal-card">
+    <h3>Fazer contato</h3>
+    <div id="fct-sub" style="font-size:12.5px;color:var(--ink-soft);margin:4px 0 14px;"></div>
+    <div class="uform-field">
+      <label for="fct-tentativa">Mensagem</label>
+      <select id="fct-tentativa"></select>
+    </div>
+    <div class="uform-field">
+      <label for="fct-texto">Texto</label>
+      <textarea id="fct-texto" rows="7" style="width:100%;font-family:var(--sans);font-size:13px;line-height:1.5;border:1px solid var(--line);border-radius:7px;padding:9px 12px;background:#fff;color:var(--ink);resize:vertical;"></textarea>
+    </div>
+    <div class="uform-field">
+      <label>Próximo contato</label>
+      <div style="display:flex;gap:6px;">
+        <input type="date" id="fct-proximoData" aria-label="Data do próximo contato" style="flex:1;min-width:0;">
+        <input type="time" id="fct-proximoHora" aria-label="Hora do próximo contato" style="flex:none;width:112px;">
+      </div>
+      <div style="font-size:11.5px;color:var(--ink-faint);margin-top:5px;">Sem data, o sistema pergunta depois do envio.</div>
+    </div>
+    <div id="fct-msg" class="uform-msg"></div>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      <button type="button" class="reset-btn" id="fct-fecharBtn">Fechar</button>
+      <button type="button" class="reset-btn" id="fct-copiarBtn" style="margin-left:auto;">Copiar texto</button>
+      <button type="button" class="connect-btn" id="fct-enviarBtn">Enviar no WhatsApp</button>
+    </div>
+  </div>
+</div>
+
 <!-- Configuração de pipelines do Funil (2026-08-31): o Felipe cria/edita
      os funis e suas etapas por aqui, sem depender de mudança de código. -->
 <div class="modal-overlay hidden" id="fPipelineModal">
@@ -2208,8 +2238,8 @@
 <script src="js/vendas.js?v=20261223a"></script>
 <!-- supervisor-vendas -->
 <script src="js/supervisor-regras.js?v=20261215b"></script>
-<script src="js/supervisor-mensagens.js?v=20261223a"></script>
-<script src="js/funil.js?v=20261215a"></script>
+<script src="js/supervisor-mensagens.js?v=20261223b"></script>
+<script src="js/funil.js?v=20261223a"></script>
 <script src="js/agendamentos-dia.js?v=20261126a"></script>
 <script src="js/agendamentos.js?v=20261126e"></script>
 <script src="js/clientes.js?v=20261116a"></script>
@@ -2224,7 +2254,7 @@
 <script src="js/leads-site.js?v=20261019a"></script>
 <script src="js/notificacoes.js?v=20261223a"></script>
 <!-- supervisor-vendas -->
-<script src="js/supervisor.js?v=20261223a"></script>
+<script src="js/supervisor.js?v=20261223b"></script>
 <script src="js/supervisao.js?v=20261223a"></script>
 <script src="js/usuarios.js?v=20261111a"></script>
 <script src="js/permissoes.js?v=20260829f"></script>

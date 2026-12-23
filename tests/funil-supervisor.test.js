@@ -7,16 +7,27 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const R=require('../js/supervisor-regras.js');
+const M=require('../js/supervisor-mensagens.js');
+// Campos do formulário "Fazer contato" (fct-*); o resto da tela não existe no teste.
+const campos={}, abertas=[], leadsAvisados=[];
+let respostaApi={ok:true};
+function campo(id){
+  if(!/^(fct-|fContatoModal)/.test(id))return null;
+  const classes=new Set(['hidden']);
+  return campos[id]=campos[id]||{value:'',innerHTML:'',textContent:'',disabled:false,style:{},classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)}};
+}
 let chamadas=[], respostaDialogo=null, dialogos=[];
 const context={
   localStorage:{getItem:()=>null},
-  document:{getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],createElement:()=>({style:{}})},
+  navigator:{},
+  document:{getElementById:campo,querySelector:()=>null,querySelectorAll:()=>[],createElement:()=>({style:{}})},
   window:{
-    SupervisorRegras:R,
+    SupervisorRegras:R, SupervisorMensagens:M, SG_SESSION:{nome:'carla souza'},
+    open:u=>abertas.push(u),
     SGEpoca:{criar:()=>({marcar(){},atual(){return 0;}})},
     SGUtil:{escapeHtml:s=>String(s),dateKey:d=>d.toISOString().slice(0,10),fmtDateBR:d=>String(d)},
-    SGAuth:{apiCall:(acao,dados)=>{ chamadas.push({acao,dados}); return Promise.resolve({ok:true}); }},
-    SGSupervisor:{pedirProximoContato:o=>{ dialogos.push(o); return Promise.resolve(respostaDialogo); }},
+    SGAuth:{apiCall:(acao,dados)=>{ chamadas.push({acao,dados}); return Promise.resolve(respostaApi); }},
+    SGSupervisor:{leadMudou:(id,l)=>leadsAvisados.push([id,l]),pedirProximoContato:o=>{ dialogos.push(o); return Promise.resolve(respostaDialogo); }},
     SGPerda:{sugerir:()=>({tipo:'outros',origem:'palavra'})},
     SGConfirm:{pedirTexto:()=>Promise.resolve('Contratou outra empresa')}
   }
@@ -28,7 +39,8 @@ vm.runInNewContext(source.replace(marker,`  render=function(){}; garantirDataVis
   window.funilTeste={
     definir:function(leads,pipes){ funilRecords=leads; funilPipelines=pipes; },
     lead:function(id){ return funilRecords.filter(function(x){return x.id===id;})[0]; },
-    enriquecer:enriquecerComSLA, mover:moverLeadParaEtapa, pede:pedeProximoContato
+    enriquecer:enriquecerComSLA, mover:moverLeadParaEtapa, pede:pedeProximoContato,
+    contato:abrirModalContato, pode:podeFazerContato, cliente:function(id,c){ clientesMap[id]=c; }
   };\n${marker}`),context);
 const F=context.window.funilTeste;
 
@@ -93,6 +105,71 @@ const espera=()=>new Promise(r=>setImmediate(r));
   const s2=chamadas.find(c=>c.acao==='salvarFunil');
   assert.equal(s2.dados.proximoContatoEm,undefined);
   assert.equal(s2.dados.resolverAviso,'supervisor_contato:b:1');
+
+  // Fazer contato pelo card: só nas etapas com mensagem aprovada.
+  assert.equal(F.pode(lead('x')),true);
+  ['Novo Lead','Serviço Agendado','Ganho','Perdido'].forEach(e=>assert.equal(F.pode(lead('x',{etapa:e})),false,e));
+  assert.equal(F.pode(lead('x',{etapa:'A fazer',pipeline:'adm'})),false);
+
+  const tent=dias=>({Tipo:'Tentativa de Contato',Em:new Date(agora-dias*DIA).toISOString()});
+  const textoUrl=()=>decodeURIComponent(abertas[abertas.length-1].split('?text=')[1]);
+  const abrir=o=>{
+    chamadas=[]; F.definir([lead('c',o)],pipes); F.cliente('cc',{'Nome Razao Social':'MARIA lima',Telefone:'(91) 98888-7777'}); F.contato('c');
+  };
+  // A tentativa de antes de entrar na etapa (20 dias) não conta; as duas de depois contam.
+  abrir({atividades:[tent(20),tent(5),tent(3)],supervisorAvisoId:'supervisor_lembrete:c:1'});
+  assert.equal(campos['fct-texto'].value,M.mensagem('Tentativa de Contato',{nome:'Maria',vendedor:'Carla',tentativa:3}));
+  assert.equal((campos['fct-tentativa'].innerHTML.match(/<option/g)||[]).length,5);
+  assert.equal(campos['fct-tentativa'].value,'3');
+
+  // Sem data: registra, limpa a data e agenda a pergunta; texto editado é o que sai.
+  campos['fct-texto'].value='Oi & tudo bem?';
+  campos['fct-enviarBtn'].onclick();
+  assert.equal(abertas.length,1);
+  assert.ok(abertas[0].startsWith('https://wa.me/5591988887777?text='));
+  assert.equal(textoUrl(),'Oi & tudo bem?');
+  assert.equal(campos.fContatoModal.classList.contains('hidden'),true);
+  await espera();
+  assert.equal(F.lead('c').atividades.length,4);
+  assert.match(chamadas[0].dados.observacao,/tentativa 3\)/);
+  assert.equal(chamadas[1].dados.proximoContatoEm,null);
+  assert.equal(typeof chamadas[1].dados.supervisorPerguntaEm,'number');
+  assert.equal(chamadas[1].dados.resolverAviso,'supervisor_lembrete:c:1');
+  assert.equal(leadsAvisados[leadsAvisados.length-1][1].Atividades.length,4);
+  F.contato('c');
+  assert.equal(campos['fct-tentativa'].value,'4');
+
+  // Data futura que já estava marcada e não mudou: não mexe nela nem no aviso.
+  abrir({proximoContatoEm:agora+3*DIA+12345});
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.deepEqual(chamadas.map(c=>c.acao),['registrarAtividadeFunil']);
+  assert.equal(F.lead('c').proximoContatoEm,agora+3*DIA+12345);
+
+  // Data nova: grava e não agenda pergunta. Data passada ou pela metade: não envia.
+  abrir({});
+  Object.assign(campos['fct-proximoData'],{value:'2020-01-01'}); campos['fct-proximoHora'].value='10:00';
+  const antes=abertas.length;
+  campos['fct-enviarBtn'].onclick(); assert.equal(abertas.length,antes); assert.ok(campos['fct-msg'].textContent);
+  campos['fct-proximoHora'].value='';
+  campos['fct-enviarBtn'].onclick(); assert.equal(abertas.length,antes);
+  const nova=R.camposDoMs(agora+4*DIA);
+  campos['fct-proximoData'].value=nova.data; campos['fct-proximoHora'].value=nova.hora;
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(chamadas[1].dados.proximoContatoEm,R.msDosCampos(nova.data,nova.hora));
+  assert.equal(chamadas[1].dados.supervisorPerguntaEm,null);
+
+  // Falha ao gravar: a tentativa e a data voltam ao que eram.
+  respostaApi={ok:false,erro:'x'};
+  abrir({proximoContatoEm:agora-DIA});
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(F.lead('c').atividades.length,0);
+  assert.equal(F.lead('c').proximoContatoEm,agora-DIA);
+  respostaApi={ok:true};
+
+  // Sem nome e sem telefone: texto sem buraco e envio travado.
+  F.definir([lead('d')],pipes); F.contato('d');
+  assert.ok(campos['fct-texto'].value.startsWith('Oi! Aqui é Carla'));
+  assert.equal(campos['fct-enviarBtn'].disabled,true);
 
   console.log('funil-supervisor: ok');
 })().catch(e=>{ console.error(e); process.exit(1); });

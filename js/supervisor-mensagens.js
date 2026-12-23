@@ -75,6 +75,12 @@
     return extras[(n - 2) % extras.length];
   }
 
+  // Quantas mensagens diferentes a etapa tem (a primeira mais as variações).
+  function totalDeMensagens(etapa) {
+    var propria = Object.prototype.hasOwnProperty.call(POR_ETAPA, etapa);
+    return 1 + ((propria ? VARIACOES[etapa] : PADRAO_VARIACOES) || []).length;
+  }
+
   function emMs(v) {
     if (typeof v === 'number') return v;
     var t = Date.parse(v);
@@ -112,7 +118,7 @@
 
   var api = {
     APROVADO: APROVADO, POR_ETAPA: POR_ETAPA, VARIACOES: VARIACOES, PADRAO: PADRAO, PADRAO_VARIACOES: PADRAO_VARIACOES,
-    mensagem: mensagem, numeroDaTentativa: numeroDaTentativa
+    mensagem: mensagem, numeroDaTentativa: numeroDaTentativa, totalDeMensagens: totalDeMensagens
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SupervisorMensagens = api;
