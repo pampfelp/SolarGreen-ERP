@@ -5,7 +5,7 @@
   var servicos=[],templates=[];
   var servicoAtualId=null;
   var sortState={col:'nome',dir:'asc'};
-  var APP_VERSION='2026-12-23-1';
+  var APP_VERSION='2026-12-23-2';
   // value tem que bater EXATAMENTE com o que tecnico-agendamentos.js espera
   // (campoHtml, ali tipo==='YesNo'/'Enum') — só o label mostrado ao admin é
   // em português. Bug real (2026-08-23): essa lista tinha 'Sim/Nao'/'Lista'
@@ -205,16 +205,23 @@
     ((s.AtividadesAdm&&s.AtividadesAdm.length)?'<div class="ad-section"><h4>Atividades no funil administrativo</h4>'+
       s.AtividadesAdm.map(function(a){ return '<div class="ad-row"><span class="dl">&#8226;</span><span class="dv">'+escapeHtml(a)+'</span></div>'; }).join('')+
     '</div>':'')+
-    ((s.CustosServico&&s.CustosServico.length)?'<div class="ad-section"><h4>Custo do serviço</h4>'+
-      s.CustosServico.map(function(c){ return '<div class="ad-row"><span class="dl">'+escapeHtml(c.Descricao)+'<br><small>'+escapeHtml(window.SGDre.rotuloDe(c.Categoria))+'</small></span><span class="dv">'+fmtMoney(c.Valor)+'</span></div>'; }).join('')+
-      '<div class="ad-row"><span class="dl">Total por venda</span><span class="dv">'+fmtMoney(s.CustosServico.reduce(function(t,c){return t+(Number(c.Valor)||0);},0))+'</span></div>'+
-    '</div>':'');
+    '<div class="ad-section"><h4>Custo do serviço</h4>'+
+    ((s.CustosServico&&s.CustosServico.length)?s.CustosServico.map(function(c){ return '<div class="ad-row"><span class="dl">'+escapeHtml(c.Descricao)+'<br><small>'+escapeHtml(window.SGDre.rotuloDe(c.Categoria))+'</small></span><span class="dv">'+fmtMoney(c.Valor)+'</span></div>'; }).join('')+
+      '<div class="ad-row"><span class="dl">Total por venda</span><span class="dv">'+fmtMoney(s.CustosServico.reduce(function(t,c){return t+(Number(c.Valor)||0);},0))+'</span></div>':'<div style="font-size:12.5px;color:var(--ink-faint);padding:6px 0;">Nenhum custo cadastrado ainda.</div>')+
+      '<button type="button" class="connect-btn" id="sv-verAddCustoBtn" style="width:100%;margin-top:10px;">+ Adicionar custo</button>'+
+    '</div>';
 
     window.SGViewPanel.abrir({
       titulo:s['Nome Servico']||'Serviço',
       html:html,
       onEditar:function(){ abrirPainel(idServico); },
       onExcluir:function(){ servicoAtualId=idServico; excluirServico(); }
+    });
+    // Atalho (2026-12-23, pedido do Felipe): abre o formulário já numa linha de custo nova.
+    // Passa pelo botão de editar para manter o Voltar do celular.
+    document.getElementById('sv-verAddCustoBtn').addEventListener('click',function(){
+      document.getElementById('vw-editarBtn').click();
+      document.getElementById('sv-addCustoBtn').click();
     });
   }
 
@@ -493,7 +500,7 @@
     document.getElementById('sv-excluirBtn').addEventListener('click',excluirServico);
     document.getElementById('sv-novaPerguntaBtn').addEventListener('click',novaPergunta);
     document.getElementById('sv-addAtividadeAdmBtn').addEventListener('click',adicionarAtividadeAdm);
-    document.getElementById('sv-addCustoBtn').addEventListener('click',function(){ adicionarCustoSv(null).querySelector('.sv-custo-desc').focus(); });
+    document.getElementById('sv-addCustoBtn').addEventListener('click',function(){ var row=adicionarCustoSv(null); row.querySelector('.sv-custo-desc').focus({preventScroll:true}); row.scrollIntoView({block:'center'}); });
     document.getElementById('sv-buscaGeral').addEventListener('input',render);
     document.querySelectorAll('#view-servicos th.sortable').forEach(function(th){
       th.addEventListener('click',function(){
