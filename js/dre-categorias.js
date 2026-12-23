@@ -87,6 +87,33 @@
     return String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
   }
 
+  // Categorias criadas pelo uso (2026-12-23, custo do serviço): ficam em
+  // config/dre_categorias e entram na mesma lista das fixas, então formulários,
+  // DRE e pedido ao Jev passam a enxergá-las sem código próprio.
+  var N_FIXAS=CATEGORIAS.length;
+  function extras(){ return CATEGORIAS.slice(N_FIXAS); }
+  /** Troca as criadas pela lista dada. Ignora grupo inexistente e ID repetido. */
+  function definirExtras(lista){
+    CATEGORIAS.length=N_FIXAS;
+    (lista||[]).forEach(function(c){
+      if(!c||!c.id||!c.nome||porId(c.id))return;
+      if(!GRUPOS.some(function(g){return g.id===c.grupo;}))return;
+      CATEGORIAS.push({id:c.id,nome:c.nome,grupo:c.grupo});
+    });
+  }
+  /** Nome e grupo -> categoria. Se já existe uma com o mesmo nome, devolve a existente. */
+  function categoriaPorNome(nome,grupo){
+    var n=norm(nome);
+    for(var i=0;i<CATEGORIAS.length;i++){ if(norm(CATEGORIAS[i].nome)===n)return CATEGORIAS[i]; }
+    return {id:'x_'+n.replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,50),nome:String(nome).replace(/\s+/g,' ').trim(),grupo:grupo};
+  }
+  /** Nome inicial da categoria nova, tirado da observação: o Jev só escolhe entre opções, não escreve. */
+  function nomeDaObservacao(texto){
+    var t=String(texto||'').replace(/\s+/g,' ').trim();
+    if(t.length>50)t=t.slice(0,51).replace(/\s+\S*$/,'').slice(0,50);
+    return t.charAt(0).toUpperCase()+t.slice(1);
+  }
+
   function porId(id){
     for(var i=0;i<CATEGORIAS.length;i++){ if(CATEGORIAS[i].id===id)return CATEGORIAS[i]; }
     return null;
@@ -156,6 +183,24 @@
       criteria:criteria}}};
   }
 
+  /** Segunda pergunta, para categoria que ainda não existe: em qual grupo da DRE ela entra. O proxy só aceita a chave 'categoria'. */
+  function montarPedidoJevGrupo(descricao,ctx){
+    var pedido=montarPedidoJev(descricao,ctx);
+    if(!pedido)return null;
+    var criteria={};
+    GRUPOS.forEach(function(g){ criteria[g.id]=g.nome; });
+    pedido.questions={categoria:{type:'choice',
+      instructions:'Em qual grupo da DRE de uma empresa de energia solar este custo entra?',criteria:criteria}};
+    return pedido;
+  }
+  /** Escolha crua do Jev, sem limiar: {escolha,confianca} ou null. */
+  function lerEscolhaJev(resp){
+    var a=resp&&resp.answers&&resp.answers.categoria;
+    if(!a||a.type!=='choice'||!a.choice)return null;
+    var p=a.probabilities&&typeof a.probabilities[a.choice]==='number'?a.probabilities[a.choice]:a.confidence;
+    return {escolha:a.choice,confianca:typeof p==='number'?p:0};
+  }
+
   /** Resposta da API -> {categoria,confianca}. Categoria vazia = "a revisar" (nenhuma, inválida ou abaixo do limiar). */
   function lerRespostaJev(resp){
     var a=resp&&resp.answers&&resp.answers.categoria;
@@ -167,6 +212,8 @@
   }
 
   var api={GRUPOS:GRUPOS,CATEGORIAS:CATEGORIAS,porId:porId,ehCategoriaValida:ehCategoriaValida,rotuloDe:rotuloDe,grupoDe:grupoDe,sugerir:sugerir,
+    extras:extras,definirExtras:definirExtras,categoriaPorNome:categoriaPorNome,nomeDaObservacao:nomeDaObservacao,
+    montarPedidoJevGrupo:montarPedidoJevGrupo,lerEscolhaJev:lerEscolhaJev,
     LIMIAR_JEV:LIMIAR_JEV,montarPedidoJev:montarPedidoJev,lerRespostaJev:lerRespostaJev};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(root)root.SGDre=api;

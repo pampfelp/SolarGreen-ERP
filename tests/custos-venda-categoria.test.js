@@ -33,7 +33,7 @@ const context={
   }
 };
 let fonte=fs.readFileSync(path.join(__dirname,'../js/custos-venda.js'),'utf8').replace(/\r\n/g,'\n');
-const marca='  window.custosVendaApp={init:init,atualizarClienteCache:atualizarClienteCache};';
+const marca='  window.custosVendaApp={init:init,atualizarClienteCache:atualizarClienteCache,recarregar:function(){ if(_initialized)carregar(); }};';
 assert.ok(fonte.includes(marca));
 vm.runInNewContext(fonte.replace(marca,`  window.cvTeste={
     definir:function(c,v){custos=c;vendas=v;},

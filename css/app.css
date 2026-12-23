@@ -274,6 +274,13 @@
   .u-photo-field input[type=file]{font-size:11px;padding:7px;}
   .u-photo-field small{display:block;margin-top:5px;color:var(--ink-soft);font-size:11px;}
   .uform-msg{font-size:12px;border-radius:7px;padding:9px 11px;margin-bottom:14px;}
+  .sv-custo-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+  .sv-custo-row label{margin-top:8px;}
+  .sv-custo-row label:first-child{margin-top:0;}
+  .sv-custo-row textarea{width:100%;font-family:var(--sans);font-size:13px;border:1px solid var(--line);border-radius:7px;padding:9px 12px;background:#fff;color:var(--ink);resize:vertical;}
+  .sv-custo-row textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent);}
+  .sv-custo-dica{font-size:11.5px;color:var(--ink-soft);margin-top:6px;}
+  .sv-custo-remover{display:block;margin:6px 0 0 auto;padding:6px 0;background:none;border:none;color:var(--debit);font-size:12px;cursor:pointer;}
   .beneficiaria-row{display:flex;gap:6px;margin-bottom:6px;align-items:center;}
   .beneficiaria-row input{flex:1;min-width:0;font-family:var(--sans);font-size:13px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;background:#fff;color:var(--ink);}
   .beneficiaria-row input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent);}

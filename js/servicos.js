@@ -5,7 +5,7 @@
   var servicos=[],templates=[];
   var servicoAtualId=null;
   var sortState={col:'nome',dir:'asc'};
-  var APP_VERSION='2026-07-16-1';
+  var APP_VERSION='2026-12-23-1';
   // value tem que bater EXATAMENTE com o que tecnico-agendamentos.js espera
   // (campoHtml, ali tipo==='YesNo'/'Enum') — só o label mostrado ao admin é
   // em português. Bug real (2026-08-23): essa lista tinha 'Sim/Nao'/'Lista'
@@ -204,6 +204,10 @@
     (s.Descricao?'<div class="ad-section"><h4>Descrição</h4><p style="font-size:13px;color:var(--ink);line-height:1.5;">'+escapeHtml(s.Descricao)+'</p></div>':'')+
     ((s.AtividadesAdm&&s.AtividadesAdm.length)?'<div class="ad-section"><h4>Atividades no funil administrativo</h4>'+
       s.AtividadesAdm.map(function(a){ return '<div class="ad-row"><span class="dl">&#8226;</span><span class="dv">'+escapeHtml(a)+'</span></div>'; }).join('')+
+    '</div>':'')+
+    ((s.CustosServico&&s.CustosServico.length)?'<div class="ad-section"><h4>Custo do serviço</h4>'+
+      s.CustosServico.map(function(c){ return '<div class="ad-row"><span class="dl">'+escapeHtml(c.Descricao)+'<br><small>'+escapeHtml(window.SGDre.rotuloDe(c.Categoria))+'</small></span><span class="dv">'+fmtMoney(c.Valor)+'</span></div>'; }).join('')+
+      '<div class="ad-row"><span class="dl">Total por venda</span><span class="dv">'+fmtMoney(s.CustosServico.reduce(function(t,c){return t+(Number(c.Valor)||0);},0))+'</span></div>'+
     '</div>':'');
 
     window.SGViewPanel.abrir({
@@ -248,6 +252,91 @@
     div.querySelector('.sv-atv-nome').focus();
   }
 
+  // ── Custos do serviço (2026-12-23): espelho que a gravação copia para cada venda nova ──
+  function opcoesCategoriaSv(){
+    var D=window.SGDre;
+    return '<option value="">Selecione…</option>'+D.GRUPOS.map(function(g){
+      var itens=D.CATEGORIAS.filter(function(c){return c.grupo===g.id;});
+      return itens.length?'<optgroup label="'+escapeHtml(g.nome)+'">'+itens.map(function(c){return '<option value="'+escapeHtml(c.id)+'">'+escapeHtml(c.nome)+'</option>';}).join('')+'</optgroup>':'';
+    }).join('')+'<option value="__nova__">Criar categoria nova…</option>';
+  }
+  function adicionarCustoSv(c){
+    var row=document.createElement('div');
+    row.className='sv-custo-row';
+    row.innerHTML='<label>Observação (o que é esse custo)</label><textarea class="sv-custo-desc" rows="2" placeholder="Ex: Diária do técnico para a vistoria"></textarea>'+
+      '<label>Valor</label><input type="number" class="sv-custo-valor" step="0.01" min="0">'+
+      '<label>Categoria (DRE)</label><select class="sv-custo-cat">'+opcoesCategoriaSv()+'</select>'+
+      '<div class="sv-custo-nova hidden"><label>Nome da categoria nova</label><input type="text" class="sv-custo-novaNome" maxlength="60">'+
+        '<label>Grupo na DRE</label><select class="sv-custo-novaGrupo">'+window.SGDre.GRUPOS.map(function(g){return '<option value="'+g.id+'">'+escapeHtml(g.nome)+'</option>';}).join('')+'</select></div>'+
+      '<div class="sv-custo-dica"></div>'+
+      '<button type="button" class="sv-custo-remover">Remover custo</button>';
+    document.getElementById('sv-custosList').appendChild(row);
+    var q=function(s){ return row.querySelector(s); };
+    var estado=row._sv={id:c?c.Id:window.SGId.gerar(),categoria:c?c.Categoria:'',origem:c?c.CategoriaOrigem:'manual',tocada:!!(c&&c.Categoria)};
+    var timer=null;
+    function mostrarNova(sim){ q('.sv-custo-nova').classList.toggle('hidden',!sim); }
+    function dica(t){ q('.sv-custo-dica').textContent=t; }
+    if(c){ q('.sv-custo-desc').value=c.Descricao||''; q('.sv-custo-valor').value=c.Valor; q('.sv-custo-cat').value=c.Categoria||''; }
+    q('.sv-custo-desc').addEventListener('input',function(){
+      clearTimeout(timer);
+      if(estado.tocada)return;
+      q('.sv-custo-cat').value=''; mostrarNova(false);
+      var desc=q('.sv-custo-desc').value.trim();
+      if(desc.length<4){ dica(''); return; }
+      dica('O Jev está avaliando a categoria…');
+      timer=setTimeout(function(){
+        window.SGDreJev.classificar(desc).then(function(r){
+          if(estado.tocada||q('.sv-custo-desc').value.trim()!==desc)return;
+          estado.origem=r.origem||'manual';
+          if(r.nova){
+            q('.sv-custo-cat').value='__nova__';
+            q('.sv-custo-novaNome').value=r.nova.nome; q('.sv-custo-novaGrupo').value=r.nova.grupo;
+            mostrarNova(true);
+            dica('O Jev não achou categoria que sirva. Esta será criada ao salvar o serviço; ajuste o nome se quiser.');
+          }else if(r.categoria){
+            q('.sv-custo-cat').value=r.categoria;
+            var pc=Math.round(r.confianca*100);
+            dica(r.origem==='jev'?(r.confianca<window.SGDre.LIMIAR_JEV?'O Jev ficou em dúvida ('+pc+'%). Confira a categoria.':'Sugerida pelo Jev ('+pc+'%).'):'O Jev não respondeu. Sugerida pelas palavras da observação, confira.');
+          }else dica('O Jev não respondeu. Escolha a categoria.');
+        });
+      },900);
+    });
+    q('.sv-custo-cat').addEventListener('change',function(){
+      var nova=q('.sv-custo-cat').value==='__nova__';
+      estado.tocada=!!q('.sv-custo-cat').value; estado.origem='manual';
+      if(nova&&!q('.sv-custo-novaNome').value){ q('.sv-custo-novaNome').value=window.SGDre.nomeDaObservacao(q('.sv-custo-desc').value); q('.sv-custo-novaGrupo').value='cpv'; }
+      mostrarNova(nova); dica('');
+    });
+    ['.sv-custo-novaNome','.sv-custo-novaGrupo'].forEach(function(s){ q(s).addEventListener('input',function(){ estado.tocada=true; }); });
+    q('.sv-custo-remover').addEventListener('click',function(){ clearTimeout(timer); row.remove(); });
+    return row;
+  }
+  function renderCustosSv(lista){
+    document.getElementById('sv-custosList').innerHTML='';
+    (lista||[]).forEach(adicionarCustoSv);
+  }
+  /** Lê as linhas. Linha toda vazia é ignorada. Devolve {erro} ou {custos,novas}. */
+  function lerCustosSv(){
+    var custos=[],novas=[],erro='';
+    document.querySelectorAll('#sv-custosList .sv-custo-row').forEach(function(row){
+      var v=function(s){ return row.querySelector(s).value.trim(); };
+      var desc=v('.sv-custo-desc'),valor=parseFloat(v('.sv-custo-valor'))||0,cat=v('.sv-custo-cat');
+      if(erro||(!desc&&!valor&&!cat))return;
+      if(!desc){ erro='Escreva a observação do custo.'; return; }
+      if(!(valor>0)){ erro='Informe o valor do custo "'+desc+'".'; return; }
+      if(!cat){ erro='Escolha a categoria do custo "'+desc+'", ou espere a sugestão do Jev.'; return; }
+      if(cat==='__nova__'){
+        var nome=v('.sv-custo-novaNome');
+        if(!/[a-z0-9]/i.test(nome)){ erro='Dê um nome para a categoria nova do custo "'+desc+'".'; return; }
+        var c=window.SGDre.categoriaPorNome(nome,v('.sv-custo-novaGrupo'));
+        if(!window.SGDre.ehCategoriaValida(c.id)&&!novas.some(function(n){return n.id===c.id;}))novas.push(c);
+        cat=c.id;
+      }
+      custos.push({Id:row._sv.id,Descricao:desc,Valor:valor,Categoria:cat,CategoriaOrigem:row._sv.origem||'manual'});
+    });
+    return erro?{erro:erro}:{custos:custos,novas:novas};
+  }
+
   function abrirPainel(idServico){
     var s=idServico?servicos.filter(function(x){return String(x.IdServico)===String(idServico);})[0]:null;
     servicoAtualId=idServico||null;
@@ -262,6 +351,7 @@
     document.getElementById('sv-novaPerguntaBtn').style.display=s?'inline-block':'none';
     document.getElementById('sv-msg').textContent='';
     renderAtividadesAdm(s?(s.AtividadesAdm||[]):[]);
+    renderCustosSv(s?s.CustosServico:[]);
     renderPerguntas();
     document.getElementById('servicoDetalhe').classList.add('active');
   }
@@ -278,12 +368,18 @@
     var valor=document.getElementById('sv-valor').value;
     var valorPorModulo=document.getElementById('sv-valorPorModulo').value;
     var atividadesAdm=lerAtividadesAdm();
+    var lidos=lerCustosSv();
+    if(lidos.erro){ msgEl.className='uform-msg error'; msgEl.textContent=lidos.erro; return; }
+    msgEl.textContent='';
+    var extrasAntes=window.SGDre.extras();
+    if(lidos.novas.length)window.SGDre.definirExtras(extrasAntes.concat(lidos.novas));
+    function desfazerCategorias(){ if(lidos.novas.length)window.SGDre.definirExtras(extrasAntes); }
 
     var ehNovo=!servicoAtualId;
     var idAlvo=servicoAtualId||window.SGId.gerar();
     var registroAnteriorCopia=!ehNovo?Object.assign({},servicos.filter(function(x){return String(x.IdServico)===String(idAlvo);})[0]):null;
 
-    var registroNovo={IdServico:idAlvo,'Nome Servico':nome,'Tipo Cobranca':tipoCobranca,TipoServico:tipoServico,Descricao:descricao,Valor:valor,ValorPorModulo:valorPorModulo,AtividadesAdm:atividadesAdm};
+    var registroNovo={IdServico:idAlvo,'Nome Servico':nome,'Tipo Cobranca':tipoCobranca,TipoServico:tipoServico,Descricao:descricao,Valor:valor,ValorPorModulo:valorPorModulo,AtividadesAdm:atividadesAdm,CustosServico:lidos.custos};
     var indice=servicos.findIndex(function(x){return String(x.IdServico)===String(idAlvo);});
     if(indice===-1)servicos.push(registroNovo);
     else servicos[indice]=registroNovo;
@@ -298,8 +394,9 @@
     renderPerguntas();
     (window.SGToast?window.SGToast.mostrar:function(t){})(ehNovo?'Serviço criado.':'Serviço atualizado.');
 
-    apiCall('salvarServico',{idServico:idAlvo,nomeServico:nome,tipoCobranca:tipoCobranca,tipoServico:tipoServico,descricao:descricao,valor:valor,valorPorModulo:valorPorModulo,atividadesAdm:atividadesAdm}).then(function(resp){
+    apiCall('salvarServico',{idServico:idAlvo,nomeServico:nome,tipoCobranca:tipoCobranca,tipoServico:tipoServico,descricao:descricao,valor:valor,valorPorModulo:valorPorModulo,atividadesAdm:atividadesAdm,custosServico:lidos.custos,categoriasNovas:lidos.novas}).then(function(resp){
       if(!resp||!resp.ok){
+        desfazerCategorias();
         if(abriaNovo)servicos=servicos.filter(function(x){return String(x.IdServico)!==String(idAlvo);});
         else{ var idx=servicos.findIndex(function(x){return String(x.IdServico)===String(idAlvo);}); if(idx!==-1&&registroAnteriorCopia)servicos[idx]=registroAnteriorCopia; }
         if(abriaNovo)servicoAtualId=null;
@@ -308,11 +405,14 @@
         msgEl.className='uform-msg error'; msgEl.textContent=(resp&&resp.erro)||'Não foi possível salvar — a alteração foi desfeita.';
         return;
       }
+      // Categoria criada agora: redesenha as linhas já com ela escolhida.
+      if(lidos.novas.length&&String(servicoAtualId)===String(idAlvo))renderCustosSv(lidos.custos);
       if(resp.idServico&&String(resp.idServico)!==String(idAlvo)){
         var idx2=servicos.findIndex(function(x){return String(x.IdServico)===String(idAlvo);});
         if(idx2!==-1){ servicos[idx2].IdServico=resp.idServico; servicoAtualId=resp.idServico; render(); }
       }
     }).catch(function(err){
+      desfazerCategorias();
       if(abriaNovo){ servicos=servicos.filter(function(x){return String(x.IdServico)!==String(idAlvo);}); servicoAtualId=null; }
       else{ var idx=servicos.findIndex(function(x){return String(x.IdServico)===String(idAlvo);}); if(idx!==-1&&registroAnteriorCopia)servicos[idx]=registroAnteriorCopia; }
       _epoca.marcar();
@@ -393,6 +493,7 @@
     document.getElementById('sv-excluirBtn').addEventListener('click',excluirServico);
     document.getElementById('sv-novaPerguntaBtn').addEventListener('click',novaPergunta);
     document.getElementById('sv-addAtividadeAdmBtn').addEventListener('click',adicionarAtividadeAdm);
+    document.getElementById('sv-addCustoBtn').addEventListener('click',function(){ adicionarCustoSv(null).querySelector('.sv-custo-desc').focus(); });
     document.getElementById('sv-buscaGeral').addEventListener('input',render);
     document.querySelectorAll('#view-servicos th.sortable').forEach(function(th){
       th.addEventListener('click',function(){

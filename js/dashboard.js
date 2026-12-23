@@ -455,6 +455,8 @@
     aplicarDados(dadosBrutosDash.vendas,dadosBrutosDash.funil);
     if(window.SGCache)window.SGCache.set('dashboard_comercial',dadosBrutosDash);
   }
+  // Categoria criada pelo uso muda a DRE já desenhada. Antes do 1º snapshot não há o que refazer.
+  document.addEventListener('sg:dre-categorias',function(){ if(dadosBrutosDash.vendas.custosVenda&&dadosBrutosDash.vendas.custosVenda.length)recombinarDadosDash(); });
   function carregar(){
     var cache=window.SGCache&&window.SGCache.get('dashboard_comercial');
     if(cache&&cache.dados)aplicarDados(cache.dados.vendas,cache.dados.funil); // pintura instantânea, antes do 1º snapshot

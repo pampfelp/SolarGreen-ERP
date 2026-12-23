@@ -841,6 +841,10 @@
       }else if(resp.planoVigente){
         window.SGToast.mostrar('Venda salva. O cliente já tem plano anual ativo'+(resp.planoVigente.DiaVencimento?' até '+resp.planoVigente.DiaVencimento:'')+', então nenhum plano novo foi criado.');
       }
+      if(resp.custosCriados){
+        if(window.custosVendaApp&&window.custosVendaApp.recarregar)window.custosVendaApp.recarregar();
+        window.SGToast.mostrar(resp.custosCriados===1?'Custo do serviço lançado na venda.':resp.custosCriados+' custos do serviço lançados na venda.');
+      }
       // se o servidor devolveu outro ID (ex: implantação do Code.gs desatualizada), corrige na hora
       if(resp.idVenda&&String(resp.idVenda)!==String(idVenda)){
         var idx2=vendasRecords.findIndex(function(x){return String(x.idVenda)===String(idVenda);});
@@ -1134,7 +1138,7 @@
 
   function excluirVenda(){
     if(!vendaAtual)return;
-    window.SGConfirm.perguntar({titulo:'Excluir venda',mensagem:'Tem certeza que deseja excluir essa venda? Essa ação não pode ser desfeita.',textoConfirmar:'Excluir',perigo:true}).then(function(ok){
+    window.SGConfirm.perguntar({titulo:'Excluir venda',mensagem:'Tem certeza que deseja excluir essa venda? Os custos que vieram do serviço e ainda não foram pagos saem junto. Essa ação não pode ser desfeita.',textoConfirmar:'Excluir',perigo:true}).then(function(ok){
       if(!ok)return;
       var idVenda=vendaAtual.idVenda;
       var registroAnterior=Object.assign({},vendaAtual);

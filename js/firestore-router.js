@@ -203,6 +203,24 @@
     });
   }
 
+  /**
+   * Custos do serviço vendido, prontos para custos_venda (2026-12-23, pedido do
+   * Felipe). É cópia: mudar o custo no serviço depois não mexe em venda já
+   * feita. O ID sai da venda + custo, então repetir o salvamento não duplica.
+   * Venda do Cliente Teste 1 é gaveta de custo de escritório, não serviço vendido.
+   */
+  var ID_CLIENTE_ESCRITORIO='da6dbd89';
+  function custosDoServico(p){
+    if(!p.idServico||p.idCliente===ID_CLIENTE_ESCRITORIO)return Promise.resolve([]);
+    return db().collection('servicos').doc(String(p.idServico)).get().then(function(snap){
+      return ((snap.exists&&snap.data().CustosServico)||[]).map(function(c){
+        return {IdCusto:p.idVenda+'_'+c.Id,IdVenda:p.idVenda,IdCustoServico:c.Id,Descricao:c.Descricao||'',Valor:paraNumero(c.Valor),
+          Status:'Aguardando Pagamento',Data:isoParaBR(p.dataVenda),Categoria:c.Categoria||'',CategoriaOrigem:c.CategoriaOrigem||'manual',
+          CriadoEm:new Date().toISOString()};
+      });
+    });
+  }
+
   function salvarVenda(p){
     var id=p.idVenda;
     if(!id) return Promise.resolve({ok:false,erro:'idVenda é obrigatório.'});
@@ -214,7 +232,7 @@
     // não decidida, e continua elegível ao vínculo automático da Cobrança.
     if(Array.isArray(p.osVinculadas))doc.OsVinculadas=p.osVinculadas;
     var ref=db().collection('vendas').doc(id);
-    var doPlano={};
+    var doPlano={},custosCriados=[];
     // Checa existência ANTES de gravar pra saber se é criação ou edição — a
     // automação de demandas administrativas só roda na criação (editar o
     // valor de uma venda antiga não pode gerar as mesmas demandas de novo).
@@ -226,14 +244,15 @@
       // exige os dados da Equatorial nem mexe no plano que já existe.
       var idPlanoAnual=window.SGPlanoRegras.ID_SERVICO_PLANO_ANUAL;
       var virouPlano=p.idServico===idPlanoAnual&&(ehNovo||snap.data().IdServico!==idPlanoAnual);
-      return (virouPlano?planoParaVenda(p):Promise.resolve({})).then(function(res){
-        doPlano=res;
-        // Mesmo lote: ou grava a venda e o plano, ou nenhum dos dois.
+      return Promise.all([virouPlano?planoParaVenda(p):{},ehNovo?custosDoServico(p):[]]).then(function(rr){
+        var res=rr[0]; doPlano=res; custosCriados=rr[1];
+        // Mesmo lote: ou grava a venda, o plano e os custos do serviço, ou nada.
         // merge: editar a venda pelo modal não pode apagar OsVinculadas, que o modal
         // só reenvia quando o bloco "Quitar OS" aparece.
         var lote=db().batch();
         lote.set(ref,doc,{merge:true});
         if(res.plano)lote.set(db().collection('planos').doc(res.plano.IdPlano),res.plano);
+        custosCriados.forEach(function(c){ lote.set(db().collection('custos_venda').doc(c.IdCusto),c); });
         return lote.commit();
       }).then(function(){
         if(!ehNovo)return null;
@@ -244,7 +263,7 @@
           return null;
         });
       });
-    }).then(function(){ return Object.assign({ok:true,idVenda:id},doPlano); })
+    }).then(function(){ return Object.assign({ok:true,idVenda:id,custosCriados:custosCriados.length},doPlano); })
       .catch(function(err){ return {ok:false,erro:err.message}; });
   }
 
@@ -297,9 +316,18 @@
     });
   }
 
+  // Leva junto os custos que vieram do serviço e ainda não foram pagos: sem a
+  // venda, ficariam para sempre em "Aguardando Pagamento". Pago ou lançado à mão, fica.
   function excluirVenda(p){
-    return db().collection('vendas').doc(p.idVenda).delete()
-      .then(function(){ return {ok:true}; })
+    return db().collection('custos_venda').where('IdVenda','==',p.idVenda).get().then(function(snap){
+      var lote=db().batch();
+      lote.delete(db().collection('vendas').doc(p.idVenda));
+      snap.forEach(function(d){
+        var c=d.data();
+        if(c.IdCustoServico&&String(c.Status||'').trim().toLowerCase()!=='pago')lote.delete(db().collection('custos_venda').doc(d.id));
+      });
+      return lote.commit();
+    }).then(function(){ return {ok:true}; })
       .catch(function(err){ return {ok:false,erro:err.message}; });
   }
 
@@ -792,7 +820,27 @@
       // administrativo (2026-08-31) — ver gerarDemandasAdmDaVenda.
       AtividadesAdm:p.atividadesAdm||[]
     };
-    return db().collection('servicos').doc(id).set(doc,{merge:true})
+    var novas=p.categoriasNovas||[];
+    // Custos do serviço (2026-12-23): espelho copiado para cada venda nova, ver
+    // custosDoServico. Só entra quando veio, para tela antiga aberta não apagar.
+    if(Array.isArray(p.custosServico)){
+      var invalido=p.custosServico.some(function(c){
+        return !c.Id||!c.Descricao||!(paraNumero(c.Valor)>0)||!(window.SGDre&&window.SGDre.ehCategoriaValida(c.Categoria)||novas.some(function(n){return n.id===c.Categoria;}));
+      });
+      if(invalido)return Promise.resolve({ok:false,erro:'Custo do serviço incompleto: confira observação, valor e categoria.'});
+      doc.CustosServico=p.custosServico.map(function(c){
+        return {Id:c.Id,Descricao:c.Descricao,Valor:paraNumero(c.Valor),Categoria:c.Categoria,CategoriaOrigem:c.CategoriaOrigem||'manual'};
+      });
+    }
+    // Mesmo lote: o serviço nunca aponta para uma categoria que não foi criada.
+    var lote=db().batch();
+    lote.set(db().collection('servicos').doc(id),doc,{merge:true});
+    if(novas.length){
+      var mapa={};
+      novas.forEach(function(n){ mapa[n.id]={Nome:n.nome,Grupo:n.grupo,CriadaEm:new Date().toISOString(),CriadaPor:(window.SG_SESSION&&window.SG_SESSION.idVendedor)||''}; });
+      lote.set(db().collection('config').doc('dre_categorias'),{Categorias:mapa},{merge:true});
+    }
+    return lote.commit()
       .then(function(){ return {ok:true,idServico:id}; })
       .catch(function(err){ return {ok:false,erro:err.message}; });
   }

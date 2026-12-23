@@ -13,7 +13,7 @@
   var ID_CLIENTE_APORTE_SOCIOS='da6dbd89'; // Cliente Teste 1 — gaveta de custo de escritório, não é venda real
   var paginaAtual=1, ITENS_POR_PAGINA=10;
   var sortState={col:'data',dir:'desc'};
-  var APP_VERSION='2026-10-27-1';
+  var APP_VERSION='2026-12-23-1';
 
   function apiCall(action,extra){ return window.SGAuth.apiCall(action,extra); }
   function meuId(){ return window.SGUtil.meuId(); }
@@ -496,13 +496,22 @@
     });
   }
 
+  // Categoria criada em outro lugar (custo do serviço): refaz as listas sem perder a escolha atual.
+  function preencherCategoriasCv(){
+    var campo=document.getElementById('cv-categoria'),filtro=document.getElementById('cv-selCategoria');
+    var vCampo=campo.value,vFiltro=filtro.value||'__all__';
+    campo.innerHTML=opcoesCategoriaHtml(true); campo.value=vCampo;
+    filtro.innerHTML='<option value="__all__">Todas</option><option value="__sem__">A revisar (sem categoria)</option>'+opcoesCategoriaHtml(false);
+    filtro.value=vFiltro;
+  }
+  document.addEventListener('sg:dre-categorias',function(){ if(_initialized){ preencherCategoriasCv(); render(); } });
+
   function init(){
     if(_initialized)return;
     if(!window.SG_SESSION)return;
     _initialized=true;
     document.getElementById('cv-novoBtn').addEventListener('click',function(){ abrirModal(null); });
-    document.getElementById('cv-categoria').innerHTML=opcoesCategoriaHtml(true);
-    document.getElementById('cv-selCategoria').innerHTML='<option value="__all__">Todas</option><option value="__sem__">A revisar (sem categoria)</option>'+opcoesCategoriaHtml(false);
+    preencherCategoriasCv();
     document.getElementById('cv-selCategoria').addEventListener('change',function(){ paginaAtual=1; render(); });
     document.getElementById('cv-descricao').addEventListener('keydown',teclaDescricaoCv);
     document.getElementById('cv-descricao').addEventListener('blur',function(){ setTimeout(esconderSugestoesDescricaoCv,150); });
@@ -548,7 +557,7 @@
     carregar();
   }
 
-  window.custosVendaApp={init:init,atualizarClienteCache:atualizarClienteCache};
+  window.custosVendaApp={init:init,atualizarClienteCache:atualizarClienteCache,recarregar:function(){ if(_initialized)carregar(); }};
 })();
 
 

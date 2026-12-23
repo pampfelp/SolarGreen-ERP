@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261215a">
+<link rel="stylesheet" href="css/app.css?v=20261223a">
 <link rel="stylesheet" href="css/agendamentos-dia.css?v=20261126a">
 <link rel="stylesheet" href="css/faturamento.css?v=20261001e">
 <link rel="stylesheet" href="css/dashboard-dre.css?v=20261021a">
@@ -1949,6 +1949,12 @@
       <div id="sv-atividadesAdmList"></div>
       <button type="button" class="reset-btn" id="sv-addAtividadeAdmBtn" style="width:100%;margin-top:6px;">+ Adicionar atividade</button>
     </div>
+    <div class="uform-field">
+      <label>Custo do serviço</label>
+      <div style="font-size:11.5px;color:var(--ink-faint);margin-bottom:8px;">Toda venda nova desse serviço recebe uma cópia destes custos, como Aguardando Pagamento. Mudar aqui não altera vendas já feitas.</div>
+      <div id="sv-custosList"></div>
+      <button type="button" class="reset-btn" id="sv-addCustoBtn" style="width:100%;margin-top:6px;">+ Adicionar custo</button>
+    </div>
     <div class="uform-msg" id="sv-msg"></div>
 
     <div class="section-head" style="margin-top:22px;">
@@ -2181,8 +2187,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="js/firebase-init.js?v=20260928b"></script>
-<script src="js/dre-categorias.js?v=20261021a"></script>
-<script src="js/dre-jev.js?v=20261013a"></script>
+<script src="js/dre-categorias.js?v=20261223a"></script>
+<script src="js/dre-jev.js?v=20261223a"></script>
 <script src="js/perda-categorias.js?v=20261103a"></script>
 <script src="js/dre-dashboard.js?v=20261103a"></script>
 <script src="js/trafego-dashboard.js?v=20261021a"></script>
@@ -2190,15 +2196,16 @@
 <script src="js/agenda-periodo.js?v=20261111a"></script>
 <script src="js/notif-agendamento.js?v=20261111a"></script>
 <script src="js/plano-regras.js?v=20261215a"></script>
-<script src="js/firestore-router.js?v=20261215a"></script>
+<script src="js/firestore-router.js?v=20261223a"></script>
+<script src="js/dre-categorias-extras.js?v=20261223a"></script>
 <script src="js/funil-contagem.js?v=20261203"></script>
 <script src="js/sg-auth.js?v=20261215a"></script>
-<script src="js/dashboard.js?v=20261215a"></script>
+<script src="js/dashboard.js?v=20261223a"></script>
 <script src="js/faturamento.js?v=20261208a"></script>
 <script src="js/ponto.js?v=20261111a"></script>
 <script src="js/cobranca-regra.js?v=20261203"></script>
 <script src="js/cobranca.js?v=20261112a"></script>
-<script src="js/vendas.js?v=20261215a"></script>
+<script src="js/vendas.js?v=20261223a"></script>
 <!-- supervisor-vendas -->
 <script src="js/supervisor-regras.js?v=20261215b"></script>
 <script src="js/supervisor-mensagens.js?v=20261223a"></script>
@@ -2207,9 +2214,9 @@
 <script src="js/agendamentos.js?v=20261126e"></script>
 <script src="js/clientes.js?v=20261116a"></script>
 <script src="js/relatorios.js?v=20260829f"></script>
-<script src="js/custos-venda.js?v=20261027a"></script>
+<script src="js/custos-venda.js?v=20261223a"></script>
 <script src="js/custo-recorrente.js?v=20260829f"></script>
-<script src="js/servicos.js?v=20260831b"></script>
+<script src="js/servicos.js?v=20261223a"></script>
 <script src="js/catalogo.js?v=20261112a"></script>
 <script src="js/metas.js?v=20260829f"></script>
 <script src="js/planos.js?v=20261215a"></script>
