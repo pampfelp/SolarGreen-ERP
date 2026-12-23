@@ -220,7 +220,7 @@ assert.equal(R.telefoneWa(''),'');
 assert.equal(M.APROVADO,true);
 ['Tentativa de Contato','Retomar Contato','Gerar Proposta','Negociação'].forEach(e=>assert.ok(M.POR_ETAPA[e],e));
 Object.keys(M.POR_ETAPA).forEach(e=>assert.equal(R.etapaNoSupervisor(e,'com',PIPES),true,'texto para etapa fora do supervisor: '+e));
-[].concat(Object.values(M.POR_ETAPA),[M.PADRAO]).forEach(t=>{
+[].concat(Object.values(M.POR_ETAPA),[M.PADRAO],...Object.values(M.VARIACOES),M.PADRAO_VARIACOES).forEach(t=>{
   assert.doesNotMatch(t,/R\$|\d|gr[aá]tis|desconto|garant/i,t);
   assert.doesNotMatch(t,/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u,t);
   assert.match(t,/\{nome\}/);
@@ -230,6 +230,23 @@ assert.equal(M.mensagem('Negociação',{nome:'JOÃO pedro',vendedor:'marcilene r
 assert.equal(M.mensagem('Negociação',{nome:'',vendedor:'Leo'}).slice(0,7),'E aí? O');
 assert.equal(M.mensagem('Etapa Nova',{nome:'Ana',vendedor:'Leo'}),M.PADRAO.replace('{nome}','Ana').replace('{vendedor}','Leo'));
 assert.match(M.mensagem('Tentativa de Contato',{nome:'',vendedor:'Leo'}),/^Oi! Aqui é Leo/);
+
+// ── Variação por tentativa (2026-12-23) ──
+assert.deepEqual(Object.keys(M.VARIACOES),Object.keys(M.POR_ETAPA));
+Object.keys(M.POR_ETAPA).concat('Etapa Nova').forEach(e=>{
+  const t=[...Array(12)].map((_,i)=>M.mensagem(e,{nome:'Ana',vendedor:'Leo',tentativa:i+1}));
+  assert.equal(t[0],M.mensagem(e,{nome:'Ana',vendedor:'Leo'}),'a primeira continua a aprovada em 05/11');
+  t.forEach((x,i)=>{ assert.doesNotMatch(x,/[{}]|undefined/); if(i)assert.notEqual(x,t[i-1],e+': repetiu na tentativa '+(i+1)); });
+});
+{
+  const em=h=>new Date(Date.UTC(2026,11,1,h)).toISOString(), at=(h,Tipo='Tentativa de Contato')=>({Tipo,Em:em(h)});
+  const l={Etapa:'Negociação',Transicoes:[{Etapa:'Negociação',Em:em(1)},{Etapa:'Gerar Proposta',Em:em(3)},{Etapa:'Negociação',Em:em(5)}]};
+  assert.equal(M.numeroDaTentativa(l),1);
+  // Só conta a tentativa feita desde a última entrada na etapa; conversa não conta.
+  assert.equal(M.numeroDaTentativa({...l,Atividades:[at(2),at(4),at(6),at(7,'Conversa no WhatsApp'),at(8)]}),3);
+  assert.equal(M.numeroDaTentativa({Etapa:'Retomar Contato',Atividades:[at(2)]}),2);   // lead antigo, sem Transicoes
+  assert.equal(M.numeroDaTentativa(null),1);
+}
 
 // ── Apps Script: cópia literal deste arquivo na seção do supervisor ──
 const gs=fs.readFileSync(path.join(__dirname,'..','legado','CODE GS.txt'),'utf8').replace(/\r\n/g,'\n');

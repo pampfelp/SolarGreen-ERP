@@ -70,6 +70,20 @@
   }
   function nomeCliente(a){ return R().primeiroNome(a.nome)||'o cliente'; }
 
+  // Leads dos avisos, lidos antes do clique: a mensagem muda com o número da
+  // tentativa e o WhatsApp precisa abrir sem espera nenhuma.
+  var _leads={};
+  function preparar(notifs){
+    (notifs||[]).forEach(function(n){
+      var a=(n&&n.acao)||{}, T=R().TIPOS_AVISO;
+      if(!a.idOportunidade||n.resolvidaEm||_leads[n.id]||(a.tipo!==T.contato&&a.tipo!==T.lembrete))return;
+      _leads[n.id]={};
+      firebase.firestore().collection('funil').doc(String(a.idOportunidade)).get().then(function(d){
+        if(d.exists)_leads[n.id]=d.data();
+      }).catch(function(err){ delete _leads[n.id]; console.warn('Supervisor: não leu o lead '+a.idOportunidade+': '+err.message); });
+    });
+  }
+
   function enviar(notif){
     var a=(notif&&notif.acao)||{};
     if(!a.idOportunidade){ toast('Aviso sem lead.',true); return; }
@@ -84,14 +98,19 @@
     // Supervisão, 06/11) usa o próprio nome, não o do dono do lead.
     var sessao=window.SG_SESSION||{}, dono=(notif.para&&notif.para[0])||'';
     var vendedor=(dono&&dono!==String(sessao.idVendedor||''))?(sessao.nome||''):(a.nomeVendedor||sessao.nome||'');
-    var texto=window.SupervisorMensagens.mensagem(a.etapa,{nome:a.nome,vendedor:vendedor});
+    // Sem o lead lido (clique antes da resposta, sem internet), sai a primeira.
+    // Etapa trocada depois do aviso: vale a etapa atual do lead.
+    var lead=_leads[notif.id], lido=!!(lead&&lead.Etapa);
+    var etapa=lido?String(lead.Etapa).trim():a.etapa;
+    var tentativa=lido?window.SupervisorMensagens.numeroDaTentativa(lead):1;
+    var texto=window.SupervisorMensagens.mensagem(etapa,{nome:a.nome,vendedor:vendedor,tentativa:tentativa});
     // Abre antes de qualquer espera, senão o navegador bloqueia a janela.
     window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(texto),'_blank','noopener');
 
     var pergunta=R().horarioDaPergunta(Date.now());
     apiCall('registrarAtividadeFunil',{
       idOportunidade:a.idOportunidade, tipo:R().TIPO_TENTATIVA, origem:R().ORIGEM_SUPERVISOR,
-      observacao:'Mensagem da etapa '+(a.etapa||'')+' aberta no WhatsApp pelo aviso do supervisor.',
+      observacao:'Mensagem da etapa '+(etapa||'')+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
       resolverAviso:notif.id
     }).then(function(resp){
       if(!resp||!resp.ok)toast((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.',true);
@@ -132,5 +151,5 @@
   }
   registrarAcoes();
 
-  window.SGSupervisor={pedirProximoContato:pedirProximoContato,enviar:enviar,perguntar:perguntar};
+  window.SGSupervisor={pedirProximoContato:pedirProximoContato,enviar:enviar,perguntar:perguntar,preparar:preparar};
 })();

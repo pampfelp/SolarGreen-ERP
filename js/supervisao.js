@@ -75,6 +75,7 @@
       });
       _itens=lista;
       Object.keys(_clicados).forEach(function(id){ if(lista.some(function(n){ return n.id===id&&n.resolvidaEm; }))delete _clicados[id]; });
+      preparar(meus());
       render();
     },'supervisao');
   }
@@ -94,8 +95,11 @@
     var texto=n.tipo==='supervisor_pergunta'?'Marcar data':'Enviar mensagem';
     return '<button type="button" data-sup-acao="'+esc(n.id)+'">'+texto+'</button>';
   }
+  // Lê o lead de quem tem botão na tela, para a mensagem sair pela tentativa certa.
+  function preparar(lista){ if(window.SGSupervisor&&window.SGSupervisor.preparar)window.SGSupervisor.preparar(lista); }
   function linhas(lista,chave,comBotao){
     var todos=!!_abertos[chave], vis=todos?lista:lista.slice(0,MOSTRAR);
+    if(comBotao)preparar(vis);
     var html='<div class="sg-sup-lista">'+vis.map(function(n){
       return '<div class="sg-sup-cli"><div class="quem"><b>'+esc(nome(n))+'</b><span>'+esc(rotulo(n))+'</span></div>'+direita(n,comBotao)+'</div>';
     }).join('')+'</div>';

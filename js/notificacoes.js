@@ -97,7 +97,7 @@
       var ms=x.enviarEmMs||x.criadoEmMs||0;
       if(ms<corte)return;
       if(x.resolvidaEm)_resolvidas[x.id]=true;
-      out.push({id:x.id,tipo:x.tipo||'aviso',doc:true,ms:ms,titulo:x.titulo||'Aviso',corpo:x.corpo||'',url:x.url||'',acao:x.acao||null});
+      out.push({id:x.id,tipo:x.tipo||'aviso',doc:true,ms:ms,titulo:x.titulo||'Aviso',corpo:x.corpo||'',url:x.url||'',acao:x.acao||null,resolvidaEm:x.resolvidaEm||null});
     });
     return out;
   }
@@ -515,6 +515,8 @@
         return db().collection('notificacoes').where('para','array-contains',meuId()).where('criadoEmMs','>=',Date.now()-JANELA_LISTA_MS);
       },function(snap){
         _notifs=[]; snap.forEach(function(doc){ var x=doc.data(); x.id=doc.id; _notifs.push(x); });
+        // Mensagem do supervisor muda com a tentativa: lê o lead antes do clique.
+        if(window.SGSupervisor&&window.SGSupervisor.preparar)window.SGSupervisor.preparar(_notifs);
         recombinar(); atualizarTela(); mostrarPopups();
       },'notificacoes');
     });
