@@ -297,7 +297,7 @@
             q('.sv-custo-cat').value=r.categoria;
             var pc=Math.round(r.confianca*100);
             dica(r.origem==='jev'?(r.confianca<window.SGDre.LIMIAR_JEV?'O Jev ficou em dúvida ('+pc+'%). Confira a categoria.':'Sugerida pelo Jev ('+pc+'%).'):'O Jev não respondeu. Sugerida pelas palavras da observação, confira.');
-          }else dica('O Jev não respondeu. Escolha a categoria.');
+          }else dica(r.origem==='jev'?'O Jev não entendeu o que é esse custo. Detalhe a observação ou escolha a categoria.':'O Jev não respondeu. Escolha a categoria.');
         });
       },900);
     });

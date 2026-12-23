@@ -183,6 +183,19 @@
       criteria:criteria}}};
   }
 
+  /**
+   * Pedido do custo do serviço. Aqui "nenhuma" cria categoria, então observação
+   * vaga precisa de opção própria: no pedido comum as duas coisas são uma só.
+   */
+  function montarPedidoJevServico(descricao){
+    var pedido=montarPedidoJev(descricao,{ehEscritorio:false});
+    if(!pedido)return null;
+    var q=pedido.questions.categoria;
+    q.criteria.nenhuma='Dá para entender o que é o custo, mas nenhuma das categorias anteriores serve para ele';
+    q.criteria.insuficiente='A descrição não diz o que é o custo (por exemplo, só o nome de uma pessoa ou a palavra pagamento)';
+    q.instructions='Qual categoria da DRE de uma empresa de energia solar descreve melhor este custo de um serviço? Se não der para saber o que é o custo, responda insuficiente. Se der para saber, mas nenhuma categoria servir, responda nenhuma.';
+    return pedido;
+  }
   /** Segunda pergunta, para categoria que ainda não existe: em qual grupo da DRE ela entra. O proxy só aceita a chave 'categoria'. */
   function montarPedidoJevGrupo(descricao,ctx){
     var pedido=montarPedidoJev(descricao,ctx);
@@ -213,7 +226,7 @@
 
   var api={GRUPOS:GRUPOS,CATEGORIAS:CATEGORIAS,porId:porId,ehCategoriaValida:ehCategoriaValida,rotuloDe:rotuloDe,grupoDe:grupoDe,sugerir:sugerir,
     extras:extras,definirExtras:definirExtras,categoriaPorNome:categoriaPorNome,nomeDaObservacao:nomeDaObservacao,
-    montarPedidoJevGrupo:montarPedidoJevGrupo,lerEscolhaJev:lerEscolhaJev,
+    montarPedidoJevServico:montarPedidoJevServico,montarPedidoJevGrupo:montarPedidoJevGrupo,lerEscolhaJev:lerEscolhaJev,
     LIMIAR_JEV:LIMIAR_JEV,montarPedidoJev:montarPedidoJev,lerRespostaJev:lerRespostaJev};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(root)root.SGDre=api;

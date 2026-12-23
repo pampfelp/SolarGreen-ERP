@@ -47,9 +47,10 @@
   function classificar(descricao){
     var D=window.SGDre, ctx={ehEscritorio:false};
     function pelaRegra(){ var s=D.sugerir(descricao); return {categoria:s.categoria,confianca:0,origem:s.categoria?'regra':'',nova:null}; }
-    return escolher(D.montarPedidoJev(descricao,ctx)).then(function(e){
+    return escolher(D.montarPedidoJevServico(descricao)).then(function(e){
       if(!e)return pelaRegra();
       if(D.ehCategoriaValida(e.escolha))return {categoria:e.escolha,confianca:e.confianca,origem:'jev',nova:null};
+      if(e.escolha==='insuficiente')return {categoria:'',confianca:e.confianca,origem:'jev',nova:null};
       if(e.escolha!=='nenhuma')return pelaRegra();
       return escolher(D.montarPedidoJevGrupo(descricao,ctx)).then(function(g){
         var achou=g&&D.GRUPOS.some(function(x){return x.id===g.escolha;});

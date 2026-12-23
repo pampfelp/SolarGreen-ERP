@@ -52,6 +52,9 @@ const venda=x=>Object.assign({idVenda:'ven1',idCliente:'c1',idServico:'s1',idVen
   assert.deepEqual(plano(r.nova),{nome:'ART do CREA',grupo:'administrativo'}); assert.equal(r.categoria,'');
   pedidos.forEach(p=>assert.deepEqual(Object.keys(p.questions),['categoria'],'limite do proxy no Apps Script'));
   assert.equal((await jev([['nenhuma',.9]]).classificar('ART do CREA')).nova.grupo,'cpv','grupo sem resposta');
+  r=await jev([['insuficiente',.9]]).classificar('João Souza'); assert.deepEqual([r.categoria,r.nova,r.origem],['',null,'jev'],'observação vaga não cria categoria');
+  const ps=D.montarPedidoJevServico('Diária'); assert.ok('insuficiente' in ps.questions.categoria.criteria); assert.ok(!('insuficiente' in D.montarPedidoJev('Diária').questions.categoria.criteria),'pedido comum não muda');
+  assert.ok(JSON.stringify({model:'jev-latest',...D.montarPedidoJevServico('x'.repeat(300))}).length<6000,'limite do proxy');
   r=await jev([]).classificar('Corrida de uber'); assert.equal(r.categoria,'transporte'); assert.equal(r.origem,'regra');
 
   // ── Serviço ──

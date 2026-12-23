@@ -835,16 +835,14 @@
         window.SGToast.mostrar((resp&&resp.erro)||'Não foi possível salvar — a alteração foi desfeita.',true);
         return;
       }
+      var avisoCustos=resp.custosCriados?(resp.custosCriados===1?' Custo do serviço lançado nela.':' '+resp.custosCriados+' custos do serviço lançados nela.'):'';
       if(resp.plano){
         if(window.planosApp)window.planosApp.recarregar();
-        window.SGToast.mostrar('Venda salva e plano anual criado em Planos, com vencimento em '+resp.plano.DiaVencimento+'.');
+        window.SGToast.mostrar('Venda salva e plano anual criado em Planos, com vencimento em '+resp.plano.DiaVencimento+'.'+avisoCustos);
       }else if(resp.planoVigente){
-        window.SGToast.mostrar('Venda salva. O cliente já tem plano anual ativo'+(resp.planoVigente.DiaVencimento?' até '+resp.planoVigente.DiaVencimento:'')+', então nenhum plano novo foi criado.');
-      }
-      if(resp.custosCriados){
-        if(window.custosVendaApp&&window.custosVendaApp.recarregar)window.custosVendaApp.recarregar();
-        window.SGToast.mostrar(resp.custosCriados===1?'Custo do serviço lançado na venda.':resp.custosCriados+' custos do serviço lançados na venda.');
-      }
+        window.SGToast.mostrar('Venda salva. O cliente já tem plano anual ativo'+(resp.planoVigente.DiaVencimento?' até '+resp.planoVigente.DiaVencimento:'')+', então nenhum plano novo foi criado.'+avisoCustos);
+      }else if(avisoCustos)window.SGToast.mostrar('Venda salva.'+avisoCustos);
+      if(resp.custosCriados&&window.custosVendaApp&&window.custosVendaApp.recarregar)window.custosVendaApp.recarregar();
       // se o servidor devolveu outro ID (ex: implantação do Code.gs desatualizada), corrige na hora
       if(resp.idVenda&&String(resp.idVenda)!==String(idVenda)){
         var idx2=vendasRecords.findIndex(function(x){return String(x.idVenda)===String(idVenda);});
@@ -1138,7 +1136,7 @@
 
   function excluirVenda(){
     if(!vendaAtual)return;
-    window.SGConfirm.perguntar({titulo:'Excluir venda',mensagem:'Tem certeza que deseja excluir essa venda? Os custos que vieram do serviço e ainda não foram pagos saem junto. Essa ação não pode ser desfeita.',textoConfirmar:'Excluir',perigo:true}).then(function(ok){
+    window.SGConfirm.perguntar({titulo:'Excluir venda',mensagem:'Tem certeza que deseja excluir essa venda? Os custos que vieram do serviço e ainda não foram pagos saem junto; os já pagos e os lançados à mão continuam em Custos da Venda. Essa ação não pode ser desfeita.',textoConfirmar:'Excluir',perigo:true}).then(function(ok){
       if(!ok)return;
       var idVenda=vendaAtual.idVenda;
       var registroAnterior=Object.assign({},vendaAtual);
@@ -1154,7 +1152,9 @@
           if(window.SGUtil.ehNaoEncontrado(resp&&resp.erro))return;
           vendasRecords.push(registroAnterior); _epoca.marcar(); render();
           window.SGToast.mostrar((resp&&resp.erro)||'Não foi possível excluir — a venda foi restaurada.',true);
+          return;
         }
+        if(window.custosVendaApp&&window.custosVendaApp.recarregar)window.custosVendaApp.recarregar();
       }).catch(function(err){
         vendasRecords.push(registroAnterior); _epoca.marcar(); render();
         window.SGToast.mostrar('Erro de conexão — a venda foi restaurada: '+err.message,true);
