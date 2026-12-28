@@ -69,7 +69,7 @@
       var lista=[];
       snap.forEach(function(doc){
         var x=doc.data();
-        if(!TIPOS.test(String(x.tipo||'')))return;
+        if(!TIPOS.test(String(x.tipo||''))||x.resolvidaPor==='sistema')return; // encerrado por script não é "Feito" do vendedor (28/12/2026)
         lista.push({id:doc.id,tipo:x.tipo,para:(x.para||[]).map(String),titulo:x.titulo||'',corpo:x.corpo||'',
           acao:x.acao||{},resolvidaEm:x.resolvidaEm||null,enviarEmMs:x.enviarEmMs||null,criadoEmMs:x.criadoEmMs||0});
       });
