@@ -109,7 +109,7 @@
     // Sem o lead lido (clique antes da resposta, sem internet), sai a primeira.
     // Etapa trocada depois do aviso: vale a etapa atual do lead.
     var lead=_leads[notif.id], lido=!!(lead&&lead.Etapa);
-    var etapa=lido?String(lead.Etapa).trim():a.etapa;
+    var etapa=lido?window.SupervisorMensagens.etapaDaMensagem(lead):a.etapa;
     var tentativa=lido?window.SupervisorMensagens.numeroDaTentativa(lead):1;
     var texto=window.SupervisorMensagens.mensagem(etapa,{nome:a.nome,vendedor:vendedor,tentativa:tentativa});
     // Abre antes de qualquer espera, senão o navegador bloqueia a janela.

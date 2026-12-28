@@ -248,6 +248,36 @@ Object.keys(M.POR_ETAPA).concat('Etapa Nova').forEach(e=>{
   assert.equal(M.numeroDaTentativa(null),1);
 }
 
+// ── Novo Lead: só a data marcada avisa (2026-12-28) ──
+{
+  const marcado=B(2026,11,5,9,40), sis={Etapa:'Novo Lead',Em:new Date(B(2026,11,4,20)).toISOString(),Origem:'sistema',De:'Retomar Contato'};
+  const novo=lead({id:'N',etapa:'Novo Lead',transicoes:[entrou('Retomar Contato',B(2026,10,20)),sis],proximoContatoEm:marcado});
+  assert.equal(R.etapaAvisaData('Novo Lead','com',PIPES),true);
+  assert.equal(R.etapaAvisaData('Retomar Contato','com',PIPES),true);
+  ['Serviço Agendado','Ganho','Perdido',''].forEach(e=>assert.equal(R.etapaAvisaData(e,'com',PIPES),false,e));
+  assert.equal(R.etapaAvisaData('Novo Lead','adm',PIPES),false);
+  assert.equal(R.contatoNaHora(novo,PIPES,agora,15*MIN),true);
+  assert.equal(R.avisoAindaVale(R.idAviso(T.contato,'N',marcado),novo,PIPES,agora),true);
+  // Depois do Enviar, a pergunta da próxima data mantém a cadência.
+  assert.equal(R.avisoAindaVale(R.idAviso(T.pergunta,'N',1),Object.assign({},novo,{proximoContatoEm:null}),PIPES,agora),true);
+  // Nunca entra na lista das 9h, nem vermelho há meses.
+  const velho=lead({id:'V',etapa:'Novo Lead',transicoes:[entrou('Novo Lead',agora-90*DIA)]});
+  assert.deepEqual(R.montarFila([velho,novo],PIPES,['v1'],agora),{});
+  assert.equal(R.avisoAindaVale(R.idAviso(T.lembrete,'V',R.chaveDia(agora)+'-9'),velho,PIPES,agora),false);
+  // O tempo na etapa conta da ação do sistema.
+  assert.equal(R.dataProcessoMs(novo),B(2026,11,4,20));
+
+  // A mensagem segue a cadência da etapa de onde o sistema tirou o lead.
+  const doc={Etapa:'Novo Lead',Transicoes:novo.transicoes,Atividades:[ativ('Tentativa de Contato',B(2026,10,21)),ativ('Tentativa de Contato',B(2026,10,25))]};
+  assert.equal(M.etapaDaMensagem(doc),'Retomar Contato');
+  assert.equal(M.numeroDaTentativa(doc),3);
+  assert.equal(M.etapaDaMensagem({Etapa:'Novo Lead',Transicoes:[entrou('Novo Lead',agora)]}),'Novo Lead');
+  // Saiu de Novo Lead pelo vendedor: vale a etapa nova.
+  assert.equal(M.etapaDaMensagem({Etapa:'Negociação',Transicoes:novo.transicoes.concat([entrou('Negociação',agora)])}),'Negociação');
+  // Já estava em Novo Lead quando o sistema reiniciou: sem etapa anterior útil.
+  assert.equal(M.etapaDaMensagem({Etapa:'Novo Lead',Transicoes:[Object.assign({},sis,{De:'Novo Lead'})]}),'Novo Lead');
+}
+
 // ── Apps Script: cópia literal deste arquivo na seção do supervisor ──
 const gs=fs.readFileSync(path.join(__dirname,'..','legado','CODE GS.txt'),'utf8').replace(/\r\n/g,'\n');
 const js=fs.readFileSync(path.join(__dirname,'..','js','supervisor-regras.js'),'utf8').replace(/\r\n/g,'\n');

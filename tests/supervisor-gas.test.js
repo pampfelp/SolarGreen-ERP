@@ -214,4 +214,20 @@ assert.ok(tipos().indexOf('supervisor_lembrete:b')!==-1);
 assert.equal(db.funil.b.SupervisorAvisoId,'supervisor_lembrete:b:2026-11-05-9');
 assert.ok(db.notificacoes[velha].resolvidaEm);
 
+// ── Novo Lead com data marcada avisa na hora; sem data, nem às 9h (28/12) ──
+reset();
+const marcadoN=B(2026,11,5,9,10);
+Object.assign(db.funil.a,{Etapa:'Novo Lead',ProximoContatoEm:marcadoN,Transicoes:[{Etapa:'Novo Lead',Em:new Date(B(2026,9,1)).toISOString(),Origem:'sistema',De:'Retomar Contato'}]});
+Object.assign(db.funil.b,{Etapa:'Novo Lead',Transicoes:[{Etapa:'Novo Lead',Em:new Date(B(2026,9,1)).toISOString()}]});
+delete db.funil.b.ProximoContatoEm;
+agoraMs=B(2026,11,5,9,0);
+C.supervisorVarrer();
+assert.equal(db.funil.a.SupervisorAvisoId,'supervisor_contato:a:'+marcadoN);
+assert.ok(!db.funil.b.SupervisorAvisoId);
+// Enviou pelo aviso: a pergunta da próxima data chega também em Novo Lead.
+delete db.funil.a.ProximoContatoEm; db.funil.a.SupervisorPerguntaEm=B(2026,11,5,10,30);
+agoraMs=B(2026,11,5,10,30);
+C.supervisorVarrer();
+assert.ok(String(db.funil.a.SupervisorAvisoId).startsWith('supervisor_pergunta:a:'));
+
 console.log('supervisor-gas: ok');

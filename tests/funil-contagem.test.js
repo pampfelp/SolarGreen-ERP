@@ -15,4 +15,7 @@ assert.equal(C.diaBelem(Date.UTC(2026,11,3,2,59,59)),'2026-12-02');
 assert.equal(C.diaBelem(Date.UTC(2026,11,3,3,0,0)),'2026-12-03');
 r=C.calcularConversasPropostas([lead('L4',[],[{Tipo:'Conversa no WhatsApp',Em:'2026-12-03T02:59:59.000Z'},{Tipo:'Ligação',Em:'2026-12-03T03:00:00.000Z'}])],'2026-12-02','2026-12-02',C.ETAPAS_PROPOSTA_PADRAO);
 assert.equal(r.conversas,1);
+// Ação do sistema (Origem: 'sistema') não é movimentação de vendedor, em etapa nenhuma.
+r=C.calcularConversasPropostas([lead('L5',[{Etapa:'Negociação',Em:'2026-12-02T15:00:00Z',Origem:'sistema'},{Etapa:'Novo Lead',Em:'2026-12-02T15:00:00Z',Origem:'sistema'}])],'2026-12-02','2026-12-02',C.ETAPAS_PROPOSTA_PADRAO);
+assert.equal(r.conversas,0); assert.equal(r.propostas,0);
 console.log('funil-contagem: ok');

@@ -72,6 +72,7 @@
     var conversaDias={},propostaDias={};
     (leads||[]).forEach(function(f){
       (f.transicoes||[]).forEach(function(t){
+        if(t.Origem==='sistema')return; // movido por script (28/12/2026): não é ação do vendedor
         var dt=new Date(t.Em);
         if(isNaN(dt))return;
         var dk=diaBelem(dt.getTime());

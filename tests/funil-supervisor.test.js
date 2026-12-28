@@ -40,7 +40,7 @@ vm.runInNewContext(source.replace(marker,`  render=function(){}; garantirDataVis
     definir:function(leads,pipes){ funilRecords=leads; funilPipelines=pipes; },
     lead:function(id){ return funilRecords.filter(function(x){return x.id===id;})[0]; },
     enriquecer:enriquecerComSLA, mover:moverLeadParaEtapa, pede:pedeProximoContato,
-    contato:abrirModalContato, pode:podeFazerContato, cliente:function(id,c){ clientesMap[id]=c; }
+    aceita:aceitaProximoContato, peloSistema:entrouPeloSistema, contato:abrirModalContato, pode:podeFazerContato, cliente:function(id,c){ clientesMap[id]=c; }
   };\n${marker}`),context);
 const F=context.window.funilTeste;
 
@@ -60,6 +60,17 @@ function lead(id,o){
 const espera=()=>new Promise(r=>setImmediate(r));
 
 (async()=>{
+  // Ação do sistema zera o tempo na etapa e o cartão avisa que não foi o vendedor.
+  F.definir([lead('s',{etapa:'Novo Lead',transicoes:[{Etapa:'Novo Lead',Em:new Date(agora-40*DIA).toISOString()},{Etapa:'Novo Lead',Em:new Date(agora).toISOString(),Origem:'sistema',De:'Novo Lead'}]}),lead('t',{etapa:'Novo Lead',transicoes:[{Etapa:'Novo Lead',Em:new Date(agora-DIA).toISOString()}]})],pipes);
+  F.enriquecer([F.lead('s'),F.lead('t')]);
+  assert.equal(F.lead('s').diasNaEtapa,0);
+  assert.equal(F.peloSistema(F.lead('s')),true);
+  assert.equal(F.peloSistema(F.lead('t')),false);
+  // Novo Lead mostra a data, sem exigir.
+  assert.equal(F.pede('Novo Lead','com'),false);
+  assert.equal(F.aceita('Novo Lead','com'),true);
+  assert.equal(F.aceita('Serviço Agendado','com'),false);
+
   // Cor do prazo: Tentativa deixa verde, data da etapa e dias continuam.
   F.definir([lead('a'),lead('b',{atividades:[{Tipo:'Tentativa de Contato',Em:new Date(agora-60000).toISOString()}]})],pipes);
   F.enriquecer([F.lead('a'),F.lead('b')]);
@@ -105,6 +116,14 @@ const espera=()=>new Promise(r=>setImmediate(r));
   const s2=chamadas.find(c=>c.acao==='salvarFunil');
   assert.equal(s2.dados.proximoContatoEm,undefined);
   assert.equal(s2.dados.resolverAviso,'supervisor_contato:b:1');
+
+  // Entrar em Novo Lead: o aviso da data marcada segue, os outros se encerram.
+  F.definir([lead('n1',{supervisorAvisoId:'supervisor_contato:n1:9'}),lead('n2',{supervisorAvisoId:'supervisor_pergunta:n2:9'})],pipes);
+  for(const [id,esperado] of [['n1',undefined],['n2','supervisor_pergunta:n2:9']]){
+    chamadas=[]; F.mover(id,'Novo Lead'); await espera();
+    assert.equal(chamadas.find(c=>c.acao==='salvarFunil').dados.resolverAviso,esperado,id);
+  }
+  chamadas=[]; dialogos=[];
 
   // Fazer contato pelo card: só nas etapas com mensagem aprovada.
   assert.equal(F.pode(lead('x')),true);

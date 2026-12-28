@@ -54,7 +54,7 @@
   function ultimoEm(arr) {
     return (Array.isArray(arr) ? arr : []).reduce(function (m, x) {
       var t = Date.parse(x && x.Em);
-      return isNaN(t) ? m : Math.max(m, t);
+      return isNaN(t) || x.Origem === 'sistema' ? m : Math.max(m, t); // ação do sistema não é contato
     }, 0);
   }
 

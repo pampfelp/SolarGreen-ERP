@@ -86,12 +86,29 @@
     var t = Date.parse(v);
     return isNaN(t) ? null : t;
   }
+  // Última entrada na etapa atual, se foi o sistema que pôs o lead ali vindo de
+  // outra etapa (Origem: 'sistema', De: etapa anterior); senão null.
+  function entradaPeloSistema(lead) {
+    var etapa = String((lead && lead.Etapa) || '').trim(), ultima = null, ultimaMs = null;
+    ((lead && lead.Transicoes) || []).forEach(function (t) {
+      if (String((t && t.Etapa) || '').trim() !== etapa) return;
+      var ms = emMs(t.Em);
+      if (ms !== null && (ultimaMs === null || ms >= ultimaMs)) { ultimaMs = ms; ultima = t; }
+    });
+    var de = String((ultima && ultima.De) || '').trim();
+    return ultima && ultima.Origem === 'sistema' && de && de !== etapa ? de : null;
+  }
+  // Etapa que dá o texto: a do lead ou, se foi o sistema que o moveu, a de
+  // antes, para a conversa seguir de onde o vendedor parou (28/12/2026).
+  function etapaDaMensagem(lead) {
+    return entradaPeloSistema(lead) || String((lead && lead.Etapa) || '').trim();
+  }
   /**
    * Número da tentativa que vai sair agora: as Tentativas de Contato gravadas
    * desde que o lead entrou na etapa, mais uma. `lead` é o documento do funil.
    */
   function numeroDaTentativa(lead) {
-    var etapa = String((lead && lead.Etapa) || '').trim(), entrou = null;
+    var etapa = etapaDaMensagem(lead), entrou = null;
     ((lead && lead.Transicoes) || []).forEach(function (t) {
       if (String((t && t.Etapa) || '').trim() !== etapa) return;
       var ms = emMs(t.Em);
@@ -118,7 +135,7 @@
 
   var api = {
     APROVADO: APROVADO, POR_ETAPA: POR_ETAPA, VARIACOES: VARIACOES, PADRAO: PADRAO, PADRAO_VARIACOES: PADRAO_VARIACOES,
-    mensagem: mensagem, numeroDaTentativa: numeroDaTentativa, totalDeMensagens: totalDeMensagens
+    mensagem: mensagem, numeroDaTentativa: numeroDaTentativa, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SupervisorMensagens = api;

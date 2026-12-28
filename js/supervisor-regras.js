@@ -29,6 +29,13 @@
   // Fora do supervisor: estas etapas pelo nome e as de papel ganho e perdido.
   var ETAPAS_FORA = ['Novo Lead', 'Serviço Agendado'];
   var PAPEIS_FORA = ['ganho', 'perdido'];
+  // Fora da lista das 9h e sem data obrigatória, mas a data que o vendedor
+  // marcou avisa (pedido do Felipe, 28/12/2026): o lead que volta para Novo
+  // Lead não perde o retorno combinado.
+  var ETAPAS_SO_COM_DATA = ['Novo Lead'];
+  // Transição gravada por script (Origem: 'sistema', De: etapa anterior): zera
+  // o tempo na etapa e não conta como movimentação do vendedor.
+  var ORIGEM_SISTEMA = 'sistema';
 
   var TIPO_TENTATIVA = 'Tentativa de Contato';
   var TIPOS_CONVERSA = ['Conversa no WhatsApp', 'Ligação'];
@@ -178,6 +185,15 @@
     return !(cfg && PAPEIS_FORA.indexOf(cfg.Papel || '') !== -1);
   }
 
+  // A data marcada avisa nesta etapa? As do supervisor e as ETAPAS_SO_COM_DATA.
+  function etapaAvisaData(nomeEtapa, idPipeline, pipelines) {
+    if (etapaNoSupervisor(nomeEtapa, idPipeline, pipelines)) return true;
+    var sup = pipelineDoSupervisor(pipelines);
+    if (!sup || !nomeEtapa || idPipelineDoLead(idPipeline, pipelines) !== sup) return false;
+    var nome = normalizar(nomeEtapa);
+    return ETAPAS_SO_COM_DATA.some(function (e) { return normalizar(e) === nome; });
+  }
+
   // ── Prazo (bolinha) ─────────────────────────────────────────────────────
   function emMs(v) {
     if (typeof v === 'number') return v;
@@ -250,7 +266,7 @@
     var dias = inicio == null ? 0 : diasEntre(inicio, agoraMs);
     var cor = corDoPrazo(dias, cfg);
     return {
-      noSupervisor: noSupervisor, cor: cor, dias: dias,
+      noSupervisor: noSupervisor, avisaData: etapaAvisaData(lead.etapa, idPipe, pipelines), cor: cor, dias: dias,
       atraso: cfg && !vazio(cfg.DiasVermelho) ? dias - cfg.DiasVermelho : 0,
       semData: !temDataValida(lead.proximoContatoEm, agoraMs)
     };
@@ -310,7 +326,7 @@
   function contatoNaHora(lead, pipelines, agoraMs, antecedenciaMs) {
     if (!temDataValida(lead.proximoContatoEm, agoraMs)) return false;
     if (lead.proximoContatoEm > agoraMs + (antecedenciaMs || 0)) return false;
-    return etapaNoSupervisor(lead.etapa, idPipelineDoLead(lead.pipeline, pipelines), pipelines);
+    return etapaAvisaData(lead.etapa, idPipelineDoLead(lead.pipeline, pipelines), pipelines);
   }
 
   // O aviso pendente ainda faz sentido? Se não, a varredura resolve e não reenvia.
@@ -318,7 +334,7 @@
     var a = lerIdAviso(id);
     if (!a || !lead) return false;
     var s = situacaoDoLead(lead, pipelines, agoraMs);
-    if (!s.noSupervisor) return false;
+    if (!(a.tipo === TIPOS_AVISO.lembrete ? s.noSupervisor : s.avisaData)) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
     if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData && etapaNaListaDeLembretes(lead.etapa, agoraMs);
@@ -373,7 +389,8 @@
     horarioDaPergunta: horarioDaPergunta, horarioDoLembrete: horarioDoLembrete,
     emFoco: emFoco, etapaNaListaDeLembretes: etapaNaListaDeLembretes,
     pipelineDoSupervisor: pipelineDoSupervisor, idPipelineDoLead: idPipelineDoLead, etapaConfig: etapaConfig,
-    etapaNoSupervisor: etapaNoSupervisor,
+    ETAPAS_SO_COM_DATA: ETAPAS_SO_COM_DATA, ORIGEM_SISTEMA: ORIGEM_SISTEMA,
+    etapaNoSupervisor: etapaNoSupervisor, etapaAvisaData: etapaAvisaData,
     dataProcessoMs: dataProcessoMs, inicioDoPrazoMs: inicioDoPrazoMs, corDoPrazo: corDoPrazo,
     temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, montarFila: montarFila,
     idAviso: idAviso, lerIdAviso: lerIdAviso, contatoNaHora: contatoNaHora, avisoAindaVale: avisoAindaVale,

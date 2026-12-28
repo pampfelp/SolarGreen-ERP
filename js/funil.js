@@ -363,9 +363,19 @@
   // criar o lead fora das etapas excluídas.
   function SR(){ return window.SupervisorRegras||null; }
   function pedeProximoContato(etapa,idPipeline){ return !!(SR()&&SR().etapaNoSupervisor(etapa,idPipeline,funilPipelines)); }
+  // Onde a data aparece: nas etapas que a exigem e em Novo Lead, que só avisa (28/12/2026).
+  function aceitaProximoContato(etapa,idPipeline){ return !!(SR()&&SR().etapaAvisaData(etapa,idPipeline,funilPipelines)); }
+  // A última entrada na etapa atual foi do sistema (script), não do vendedor?
+  function entrouPeloSistema(r){
+    var ultima=null;
+    (r.transicoes||[]).forEach(function(t){
+      if((t.Etapa||'').trim()===r.etapa&&(!ultima||new Date(t.Em)>=new Date(ultima.Em)))ultima=t;
+    });
+    return !!(ultima&&SR()&&ultima.Origem===SR().ORIGEM_SISTEMA);
+  }
   function htmlCampoProximoContato(prefixo){
     return '<div class="uform-field" id="'+prefixo+'-proximoWrap" style="display:none;">'+
-      '<label>Próximo contato <span class="req">*</span></label>'+
+      '<label>Próximo contato <span class="req" id="'+prefixo+'-proximoReq">*</span></label>'+
       '<div style="display:flex;gap:6px;">'+
         '<input type="date" id="'+prefixo+'-proximoData" style="flex:1;min-width:0;">'+
         '<input type="time" id="'+prefixo+'-proximoHora" style="flex:none;width:112px;">'+
@@ -384,7 +394,9 @@
   // O aviso pendente do sininho deixa de valer quando o lead ganha data ou sai do supervisor.
   function avisoParaResolver(lead,proximoMs,etapaNova){
     if(!lead||!lead.supervisorAvisoId)return undefined;
-    return (typeof proximoMs==='number'||!pedeProximoContato(etapaNova,lead.pipeline))?lead.supervisorAvisoId:undefined;
+    // Em Novo Lead só segue valendo o aviso da data marcada.
+    var vale=pedeProximoContato(etapaNova,lead.pipeline)||(aceitaProximoContato(etapaNova,lead.pipeline)&&lead.supervisorAvisoId.indexOf(SR().TIPOS_AVISO.contato+':')===0);
+    return (typeof proximoMs==='number'||!vale)?lead.supervisorAvisoId:undefined;
   }
 
   function updateSortHeaders(){
@@ -1597,14 +1609,14 @@
       '</div>';
     }
     if(r.obs){
-      html+='<div class="ad-section"><h4>Observações</h4><p style="font-size:13px;color:var(--ink);line-height:1.5;">'+escapeHtml(r.obs)+'</p></div>';
+      html+='<div class="ad-section"><h4>Observações</h4><p style="font-size:13px;color:var(--ink);line-height:1.5;white-space:pre-line;">'+escapeHtml(r.obs)+'</p></div>';
     }
     html+='<div class="ad-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h4 style="margin:0;">Atividades</h4><button type="button" id="fv-inserirAtividadeBtn" class="connect-btn" style="padding:7px 14px;font-size:12px;">+ Inserir Atividade</button></div>'+
       renderListaAtividadesFunil(r.atividades)+
     '</div>';
     html+='<div class="ad-section"><h4>Histórico</h4>'+
       '<div class="ad-row"><span class="dl">Criado em</span><span class="dv">'+(r.dt?fmtDateBR(r.dt):'—')+'</span></div>'+
-      '<div class="ad-row"><span class="dl">Nessa etapa desde</span><span class="dv">'+(r.dataProcesso?fmtDateBR(r.dataProcesso):'—')+'</span></div>'+
+      '<div class="ad-row"><span class="dl">Nessa etapa desde</span><span class="dv">'+(r.dataProcesso?fmtDateBR(r.dataProcesso):'—')+(entrouPeloSistema(r)?' (ação do sistema)':'')+'</span></div>'+
       '<div class="ad-row"><span class="dl">Dias na etapa</span><span class="dv">'+r.diasNaEtapa+' dia(s)</span></div>'+
     '</div>';
 
@@ -1761,7 +1773,7 @@
     if(r){
       html+='<div class="ad-section"><h4>Histórico</h4>'+
         '<div class="ad-row"><span class="dl">Criado em</span><span class="dv">'+(r.dt?fmtDateBR(r.dt):'—')+'</span></div>'+
-        '<div class="ad-row"><span class="dl">Nessa etapa desde</span><span class="dv">'+(r.dataProcesso?fmtDateBR(r.dataProcesso):'—')+'</span></div>'+
+        '<div class="ad-row"><span class="dl">Nessa etapa desde</span><span class="dv">'+(r.dataProcesso?fmtDateBR(r.dataProcesso):'—')+(entrouPeloSistema(r)?' (ação do sistema)':'')+'</span></div>'+
         '<div class="ad-row"><span class="dl">Dias na etapa</span><span class="dv">'+r.diasNaEtapa+' dia(s)</span></div>'+
       '</div>';
     }
@@ -2179,7 +2191,9 @@
 
   function pipelineDoPainel(){ return (leadAtual&&leadAtual.pipeline)||((pipelineCorrente()||{}).IdPipeline||''); }
   function atualizarVisibilidadeProximoContato(){
-    mostrarCampoProximoContato('fd',pedeProximoContato(document.getElementById('fd-etapa').value,pipelineDoPainel()));
+    var etapa=document.getElementById('fd-etapa').value, pipe=pipelineDoPainel();
+    mostrarCampoProximoContato('fd',aceitaProximoContato(etapa,pipe));
+    document.getElementById('fd-proximoReq').style.display=pedeProximoContato(etapa,pipe)?'':'none';
   }
 
   function fecharPainelLead(){
@@ -2202,9 +2216,8 @@
     if(!valor){ mostrarToastFunil('Informe o valor estimado.',true); return; }
     // Próximo contato: obrigatório ao criar ou mover para etapa do supervisor.
     // Editando sem mudar de etapa, só grava se a data mudou.
-    var pedeData=pedeProximoContato(etapa,pipelineDoPainel());
-    var proximoMs=pedeData?lerCampoProximoContato('fd'):null;
-    var exigeData=pedeData&&(!leadAtual||leadAtual.etapa!==etapa);
+    var proximoMs=aceitaProximoContato(etapa,pipelineDoPainel())?lerCampoProximoContato('fd'):null;
+    var exigeData=pedeProximoContato(etapa,pipelineDoPainel())&&(!leadAtual||leadAtual.etapa!==etapa);
     if(!exigeData&&leadAtual&&proximoMs===leadAtual.proximoContatoEm)proximoMs=null; // sem mudança
     if(exigeData||proximoMs!==null){
       var erroData=SR().erroDaData(proximoMs,Date.now());
