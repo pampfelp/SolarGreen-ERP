@@ -285,6 +285,10 @@ Object.keys(M.POR_ETAPA).concat('Etapa Nova').forEach(e=>{
     assert.equal(M.mensagemPropria(null),'');
     assert.equal(M.mensagemPropria(d({Atividades:depois('Tentativa de Contato',-5)})),T);   // contato de antes não gasta
     ['Tentativa de Contato','Conversa no WhatsApp','Ligação'].forEach(t=>assert.equal(M.mensagemPropria(d({Atividades:depois(t,1)})),'',t));
+    // Contato feito antes de o texto ser gravado não o gasta; depois, gasta.
+    const grav=Date.parse(em(10));
+    assert.equal(M.mensagemPropria(d({MensagemContatoEm:grav,Atividades:depois('Tentativa de Contato',1)})),T);
+    assert.equal(M.mensagemPropria(d({MensagemContatoEm:grav,Atividades:depois('Tentativa de Contato',11)})),'');
     // O vendedor pode mover para Tentativa de Contato antes de mandar; nas outras etapas ela já não serve.
     const vai=e=>d({Etapa:e,Transicoes:[sis,{Etapa:e,Em:em(2)}]});
     assert.equal(M.mensagemPropria(vai('Tentativa de Contato')),T);

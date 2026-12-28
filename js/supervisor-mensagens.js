@@ -111,8 +111,9 @@
   }
   /**
    * Texto escrito só para este cliente, ou ''. Vale enquanto ninguém falou com
-   * ele depois que o sistema o pôs em Novo Lead, ali ou em Tentativa de Contato
-   * (o vendedor pode mover o card antes de mandar).
+   * ele depois que o sistema o pôs em Novo Lead e gravou o texto
+   * (MensagemContatoEm, ms), ali ou em Tentativa de Contato (o vendedor pode
+   * mover o card antes de mandar).
    */
   var GASTA_A_MENSAGEM = ['Tentativa de Contato', 'Conversa no WhatsApp', 'Ligação'];
   function mensagemPropria(lead) {
@@ -120,9 +121,10 @@
     if (!texto || ['Novo Lead', 'Tentativa de Contato'].indexOf(etapaDe(lead)) === -1) return '';
     var entrada = ultimaTransicao(lead, function (t) { return t.Origem === 'sistema'; });
     if (!entrada) return '';
+    var desde = Math.max(emMs(entrada.Em), Number(lead.MensagemContatoEm) || 0);
     var falou = (lead.Atividades || []).some(function (a) {
       var ms = a && GASTA_A_MENSAGEM.indexOf(a.Tipo) !== -1 ? emMs(a.Em) : null;
-      return ms !== null && ms >= emMs(entrada.Em);
+      return ms !== null && ms >= desde;
     });
     return falou ? '' : texto;
   }

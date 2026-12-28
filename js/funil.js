@@ -302,7 +302,7 @@
         etapasPassadas:o.EtapasPassadas||[],
         transicoes:o.Transicoes||[],
         // Texto escrito só para este cliente (2026-12-28); regra em supervisor-mensagens.js.
-        mensagemContato:o.MensagemContato||'',
+        mensagemContato:o.MensagemContato||'',mensagemContatoEm:o.MensagemContatoEm||null,
         atividades:o.Atividades||[],
         prioridade:!!o.Prioridade,
         // Pipeline (2026-08-31). Sem valor = card antigo, anterior à
@@ -1357,7 +1357,7 @@
    * a mensagem escrita para aquele cliente. Sem ela e sem etapa anterior não há
    * texto aprovado: a caixa abre vazia. Serviço Agendado segue sem o botão.
    */
-  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades,MensagemContato:r.mensagemContato}; }
+  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades,MensagemContato:r.mensagemContato,MensagemContatoEm:r.mensagemContatoEm}; }
   function tentativaDoLead(r){ return window.SupervisorMensagens.numeroDaTentativa(leadParaMensagem(r)); }
   function telefoneWaDoLead(r){ return SR().telefoneWa(telefoneClienteFor(r.idCliente)||r.telefoneCliente); }
   function podeFazerContato(r){ return !!window.SupervisorMensagens&&aceitaProximoContato(r.etapa,r.pipeline); }
