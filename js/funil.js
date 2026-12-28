@@ -301,6 +301,8 @@
         valor:parseFloat(String((o['Valor Estimado']!==undefined&&o['Valor Estimado']!=='')?o['Valor Estimado']:(o.Valor||'0')).replace(',','.'))||0,
         etapasPassadas:o.EtapasPassadas||[],
         transicoes:o.Transicoes||[],
+        // Texto escrito só para este cliente (2026-12-28); regra em supervisor-mensagens.js.
+        mensagemContato:o.MensagemContato||'',
         atividades:o.Atividades||[],
         prioridade:!!o.Prioridade,
         // Pipeline (2026-08-31). Sem valor = card antigo, anterior à
@@ -1351,21 +1353,30 @@
    * "Fazer contato" no card do lead (2026-12-23, pedido do Felipe, como no
    * Funil da Jornada do Milhão): a mensagem da tentativa atual da etapa, sem
    * esperar o aviso do supervisor. Textos só em js/supervisor-mensagens.js.
-   * Aparece nas etapas do supervisor (Novo Lead e Serviço Agendado não têm
-   * texto aprovado).
+   * Aparece nas etapas do supervisor e em Novo Lead (2026-12-28), que abre com
+   * a mensagem escrita para aquele cliente. Sem ela e sem etapa anterior não há
+   * texto aprovado: a caixa abre vazia. Serviço Agendado segue sem o botão.
    */
-  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades}; }
+  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades,MensagemContato:r.mensagemContato}; }
   function tentativaDoLead(r){ return window.SupervisorMensagens.numeroDaTentativa(leadParaMensagem(r)); }
   function telefoneWaDoLead(r){ return SR().telefoneWa(telefoneClienteFor(r.idCliente)||r.telefoneCliente); }
-  function podeFazerContato(r){ return !!window.SupervisorMensagens&&pedeProximoContato(r.etapa,r.pipeline); }
+  function podeFazerContato(r){ return !!window.SupervisorMensagens&&aceitaProximoContato(r.etapa,r.pipeline); }
+  // O que o botão oferece agora: a etapa que dá os textos (null quando não há
+  // texto aprovado) e a mensagem escrita para o cliente, se ainda não saiu.
+  function mensagensDoLead(r){
+    var m=leadParaMensagem(r), etapa=window.SupervisorMensagens.etapaDaMensagem(m);
+    return {propria:window.SupervisorMensagens.mensagemPropria(m),etapa:pedeProximoContato(etapa,r.pipeline)?etapa:null};
+  }
+  // Tentativa 0: a mensagem do cliente ou, sem ela, texto livre.
   function textoDoContato(r,tentativa){
     // Nome cru do cadastro: nomeClienteFor devolve "—" ou pedaço do id quando falta.
     var c=clientesMap[r.idCliente]||{};
-    return window.SupervisorMensagens.mensagem(r.etapa,{
+    var dados={
       nome:c['Nome Razao Social']||c.Nome||r.nomeCliente||'',
       vendedor:(window.SG_SESSION||{}).nome||'', // quem manda assina
       tentativa:tentativa
-    });
+    }, m=mensagensDoLead(r);
+    return tentativa?window.SupervisorMensagens.mensagem(m.etapa,dados):window.SupervisorMensagens.preencher(m.propria,dados);
   }
 
   function abrirModalContato(idLead){
@@ -1373,8 +1384,10 @@
     function buscar(){ return funilRecords.filter(function(x){return String(x.id)===String(idLead);})[0]; }
     var modal=document.getElementById('fContatoModal'), r=buscar();
     if(!modal||!r||!podeFazerContato(r))return;
-    var atual=tentativaDoLead(r), total=Math.max(window.SupervisorMensagens.totalDeMensagens(r.etapa),atual), opcoes='';
-    for(var n=1;n<=total;n++)opcoes+='<option value="'+n+'">Tentativa '+n+(n<atual?' (feita)':n===atual?' (agora)':'')+'</option>';
+    var m=mensagensDoLead(r), feitas=tentativaDoLead(r)-1, atual=m.propria||!m.etapa?0:feitas+1;
+    var total=m.etapa?Math.max(window.SupervisorMensagens.totalDeMensagens(m.etapa),feitas+1):0;
+    var opcoes=atual?'':'<option value="0">'+(m.propria?'Mensagem deste cliente (agora)':'Texto livre')+'</option>';
+    for(var n=1;n<=total;n++)opcoes+='<option value="'+n+'">Tentativa '+n+(n<=feitas?' (feita)':n===atual?' (agora)':'')+'</option>';
     el('sub').textContent=nomeClienteFor(r.idCliente)+', '+r.etapa;
     el('tentativa').innerHTML=opcoes;
     el('tentativa').value=String(atual);
@@ -1419,8 +1432,9 @@
    * supervisor é agendada, igual ao Enviar do sininho.
    */
   function registrarContatoDoCard(lead,mensagem,proximoMs,dataMantida){
-    var idLead=lead.id, tentativa=tentativaDoLead(lead), proximoAntes=lead.proximoContatoEm;
-    var obs='Mensagem da etapa '+lead.etapa+' (tentativa '+tentativa+(mensagem!==tentativa?', texto da '+mensagem+'ª':'')+') aberta no WhatsApp pelo card.';
+    var idLead=lead.id, tentativa=tentativaDoLead(lead), proximoAntes=lead.proximoContatoEm, m=mensagensDoLead(lead);
+    var qual=mensagem?'Mensagem da etapa '+m.etapa:m.propria?'Mensagem deste cliente':'Mensagem escrita na hora';
+    var obs=qual+' (tentativa '+tentativa+(mensagem&&mensagem!==tentativa?', texto da '+mensagem+'ª':'')+') aberta no WhatsApp pelo card.';
     var nova={Tipo:SR().TIPO_TENTATIVA,Em:new Date().toISOString(),Observacao:obs};
     // Muda o registro que estiver na lista agora (a escuta ao vivo pode ter trocado o objeto).
     function aplicar(mudar){
@@ -1571,7 +1585,7 @@
     var etapasOpts=etapasDoPipeline(r.pipeline).map(function(e){return '<option value="'+escapeHtml(e)+'" '+(e===r.etapa?'selected':'')+'>'+escapeHtml(e)+'</option>';}).join('');
     var contato=podeFazerContato(r);
     var html=(contato?'<div class="ad-section" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">'+
-        '<div style="min-width:0;"><h4 style="margin:0;">Contato</h4><div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">Tentativa '+tentativaDoLead(r)+' nesta etapa</div></div>'+
+        '<div style="min-width:0;"><h4 style="margin:0;">Contato</h4><div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">'+(mensagensDoLead(r).propria?'Mensagem escrita para este cliente':'Tentativa '+tentativaDoLead(r)+(mensagensDoLead(r).etapa===r.etapa?' nesta etapa':''))+'</div></div>'+
         '<button type="button" id="fv-fazerContatoBtn" class="connect-btn" style="flex:none;width:auto;">Fazer contato</button>'+
       '</div>':'')+
       '<div class="ad-section">'+

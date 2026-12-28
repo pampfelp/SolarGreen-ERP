@@ -274,6 +274,24 @@ Object.keys(M.POR_ETAPA).concat('Etapa Nova').forEach(e=>{
   assert.equal(M.etapaDaMensagem({Etapa:'Novo Lead',Transicoes:[entrou('Novo Lead',agora)]}),'Novo Lead');
   // Saiu de Novo Lead pelo vendedor: vale a etapa nova.
   assert.equal(M.etapaDaMensagem({Etapa:'Negociação',Transicoes:novo.transicoes.concat([entrou('Negociação',agora)])}),'Negociação');
+  // Mensagem escrita para o cliente: vale até o primeiro contato depois da ação do sistema.
+  {
+    const T='Oi, Ana! Aqui é {vendedor}, da Solar Green. Como está a usina?', em=h=>new Date(Date.parse(sis.Em)+h*3600000).toISOString();
+    const d=o=>Object.assign({Etapa:'Novo Lead',MensagemContato:T,Transicoes:[sis],Atividades:[]},o), depois=(Tipo,h)=>[{Tipo,Em:em(h)}];
+    assert.equal(M.mensagemPropria(d()),T);
+    assert.equal(M.mensagemPropria(d({Transicoes:[Object.assign({},sis,{De:'Novo Lead'})]})),T);
+    assert.equal(M.mensagemPropria(d({MensagemContato:'  '})),'');
+    assert.equal(M.mensagemPropria(d({MensagemContato:undefined})),'');
+    assert.equal(M.mensagemPropria(null),'');
+    assert.equal(M.mensagemPropria(d({Atividades:depois('Tentativa de Contato',-5)})),T);   // contato de antes não gasta
+    ['Tentativa de Contato','Conversa no WhatsApp','Ligação'].forEach(t=>assert.equal(M.mensagemPropria(d({Atividades:depois(t,1)})),'',t));
+    // O vendedor pode mover para Tentativa de Contato antes de mandar; nas outras etapas ela já não serve.
+    const vai=e=>d({Etapa:e,Transicoes:[sis,{Etapa:e,Em:em(2)}]});
+    assert.equal(M.mensagemPropria(vai('Tentativa de Contato')),T);
+    assert.equal(M.mensagemPropria(vai('Negociação')),'');
+    assert.equal(M.mensagemPropria(d({Transicoes:[{Etapa:'Novo Lead',Em:em(0)}]})),'');     // sem ação do sistema
+    assert.equal(M.preencher(T,{nome:'Ana',vendedor:'LEONARDO lins'}),'Oi, Ana! Aqui é Leonardo, da Solar Green. Como está a usina?');
+  }
   // Já estava em Novo Lead quando o sistema reiniciou: sem etapa anterior útil.
   assert.equal(M.etapaDaMensagem({Etapa:'Novo Lead',Transicoes:[Object.assign({},sis,{De:'Novo Lead'})]}),'Novo Lead');
 }

@@ -111,14 +111,16 @@
     var lead=_leads[notif.id], lido=!!(lead&&lead.Etapa);
     var etapa=lido?window.SupervisorMensagens.etapaDaMensagem(lead):a.etapa;
     var tentativa=lido?window.SupervisorMensagens.numeroDaTentativa(lead):1;
-    var texto=window.SupervisorMensagens.mensagem(etapa,{nome:a.nome,vendedor:vendedor,tentativa:tentativa});
+    // Lead que voltou para Novo Lead pode trazer o texto escrito só para ele (28/12).
+    var propria=lido?window.SupervisorMensagens.mensagemPropria(lead):'', dados={nome:a.nome,vendedor:vendedor,tentativa:tentativa};
+    var texto=propria?window.SupervisorMensagens.preencher(propria,dados):window.SupervisorMensagens.mensagem(etapa,dados);
     // Abre antes de qualquer espera, senão o navegador bloqueia a janela.
     window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(texto),'_blank','noopener');
 
     var pergunta=R().horarioDaPergunta(Date.now());
     apiCall('registrarAtividadeFunil',{
       idOportunidade:a.idOportunidade, tipo:R().TIPO_TENTATIVA, origem:R().ORIGEM_SUPERVISOR,
-      observacao:'Mensagem da etapa '+(etapa||'')+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
+      observacao:(propria?'Mensagem deste cliente':'Mensagem da etapa '+(etapa||''))+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
       resolverAviso:notif.id
     }).then(function(resp){
       if(!resp||!resp.ok)toast((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.',true);

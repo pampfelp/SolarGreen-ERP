@@ -125,9 +125,10 @@ const espera=()=>new Promise(r=>setImmediate(r));
   }
   chamadas=[]; dialogos=[];
 
-  // Fazer contato pelo card: só nas etapas com mensagem aprovada.
+  // Fazer contato pelo card: etapas com mensagem aprovada e Novo Lead (28/12/2026).
   assert.equal(F.pode(lead('x')),true);
-  ['Novo Lead','Serviço Agendado','Ganho','Perdido'].forEach(e=>assert.equal(F.pode(lead('x',{etapa:e})),false,e));
+  assert.equal(F.pode(lead('x',{etapa:'Novo Lead'})),true);
+  ['Serviço Agendado','Ganho','Perdido'].forEach(e=>assert.equal(F.pode(lead('x',{etapa:e})),false,e));
   assert.equal(F.pode(lead('x',{etapa:'A fazer',pipeline:'adm'})),false);
 
   const tent=dias=>({Tipo:'Tentativa de Contato',Em:new Date(agora-dias*DIA).toISOString()});
@@ -189,6 +190,32 @@ const espera=()=>new Promise(r=>setImmediate(r));
   F.definir([lead('d')],pipes); F.contato('d');
   assert.ok(campos['fct-texto'].value.startsWith('Oi! Aqui é Carla'));
   assert.equal(campos['fct-enviarBtn'].disabled,true);
+
+  // Novo Lead posto pelo sistema: a caixa abre com a mensagem deste cliente.
+  const sis=o=>({etapa:'Novo Lead',transicoes:[{Etapa:'Negociação',Em:new Date(agora-20*DIA).toISOString()},Object.assign({Etapa:'Novo Lead',Em:new Date(agora-DIA).toISOString(),Origem:'sistema',De:'Negociação'},o)]});
+  abrir(Object.assign(sis(),{mensagemContato:'Oi, Maria! Aqui é {vendedor}, da Solar Green. E a usina?',atividades:[tent(15)]}));
+  assert.equal(campos['fct-texto'].value,'Oi, Maria! Aqui é Carla, da Solar Green. E a usina?');
+  assert.equal(campos['fct-tentativa'].value,'0');
+  assert.match(campos['fct-tentativa'].innerHTML,/^<option value="0">Mensagem deste cliente/);
+  campos['fct-tentativa'].value='1'; campos['fct-tentativa'].onchange();
+  assert.equal(campos['fct-texto'].value,M.mensagem('Negociação',{nome:'Maria',vendedor:'Carla',tentativa:1}));
+  campos['fct-tentativa'].value='0'; campos['fct-tentativa'].onchange();
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(textoUrl(),'Oi, Maria! Aqui é Carla, da Solar Green. E a usina?');
+  assert.equal(chamadas[0].dados.observacao,'Mensagem deste cliente (tentativa 2) aberta no WhatsApp pelo card.');
+  assert.equal(typeof chamadas[1].dados.supervisorPerguntaEm,'number');
+  // Já enviada: segue a cadência da etapa de antes.
+  F.contato('c');
+  assert.equal(campos['fct-tentativa'].value,'3');
+  assert.equal(campos['fct-texto'].value,M.mensagem('Negociação',{nome:'Maria',vendedor:'Carla',tentativa:3}));
+
+  // Novo Lead sem mensagem própria nem etapa anterior: caixa vazia, nada sai sem texto.
+  abrir({etapa:'Novo Lead',transicoes:[{Etapa:'Novo Lead',Em:new Date(agora-DIA).toISOString()}]});
+  assert.equal(campos['fct-texto'].value,'');
+  assert.match(campos['fct-tentativa'].innerHTML,/^<option value="0">Texto livre<\/option>$/);
+  const n0=abertas.length; campos['fct-enviarBtn'].onclick(); assert.equal(abertas.length,n0);
+  campos['fct-texto'].value='Oi, Maria!'; campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(chamadas[0].dados.observacao,'Mensagem escrita na hora (tentativa 1) aberta no WhatsApp pelo card.');
 
   console.log('funil-supervisor: ok');
 })().catch(e=>{ console.error(e); process.exit(1); });

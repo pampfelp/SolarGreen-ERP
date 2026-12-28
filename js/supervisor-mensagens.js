@@ -18,6 +18,10 @@
  * Acabando a lista, volta à segunda, para nunca repetir a mesma mensagem duas
  * vezes seguidas. A contagem recomeça quando o lead muda de etapa.
  *
+ * MENSAGEM DO CLIENTE (2026-12-28, pedido do Felipe): o lead que o sistema pôs
+ * em Novo Lead pode trazer o texto escrito só para ele em MensagemContato no
+ * documento do funil. Vale para o primeiro contato; depois seguem os textos daqui.
+ *
  * Campos: {nome} é o primeiro nome do cliente, {vendedor} o primeiro nome de
  * quem envia. Sem valor em reais.
  */
@@ -86,22 +90,46 @@
     var t = Date.parse(v);
     return isNaN(t) ? null : t;
   }
-  // Última entrada na etapa atual, se foi o sistema que pôs o lead ali vindo de
-  // outra etapa (Origem: 'sistema', De: etapa anterior); senão null.
-  function entradaPeloSistema(lead) {
-    var etapa = String((lead && lead.Etapa) || '').trim(), ultima = null, ultimaMs = null;
+  function etapaDe(lead) { return String((lead && lead.Etapa) || '').trim(); }
+  // A transição mais recente entre as que passam no filtro.
+  function ultimaTransicao(lead, serve) {
+    var ultima = null, ultimaMs = null;
     ((lead && lead.Transicoes) || []).forEach(function (t) {
-      if (String((t && t.Etapa) || '').trim() !== etapa) return;
+      if (!t || !serve(t)) return;
       var ms = emMs(t.Em);
       if (ms !== null && (ultimaMs === null || ms >= ultimaMs)) { ultimaMs = ms; ultima = t; }
     });
+    return ultima;
+  }
+  // Etapa anterior, se foi o sistema que pôs o lead na atual vindo de outra
+  // (Origem: 'sistema', De: etapa anterior); senão null.
+  function entradaPeloSistema(lead) {
+    var etapa = etapaDe(lead);
+    var ultima = ultimaTransicao(lead, function (t) { return String(t.Etapa || '').trim() === etapa; });
     var de = String((ultima && ultima.De) || '').trim();
     return ultima && ultima.Origem === 'sistema' && de && de !== etapa ? de : null;
+  }
+  /**
+   * Texto escrito só para este cliente, ou ''. Vale enquanto ninguém falou com
+   * ele depois que o sistema o pôs em Novo Lead, ali ou em Tentativa de Contato
+   * (o vendedor pode mover o card antes de mandar).
+   */
+  var GASTA_A_MENSAGEM = ['Tentativa de Contato', 'Conversa no WhatsApp', 'Ligação'];
+  function mensagemPropria(lead) {
+    var texto = String((lead && lead.MensagemContato) || '').trim();
+    if (!texto || ['Novo Lead', 'Tentativa de Contato'].indexOf(etapaDe(lead)) === -1) return '';
+    var entrada = ultimaTransicao(lead, function (t) { return t.Origem === 'sistema'; });
+    if (!entrada) return '';
+    var falou = (lead.Atividades || []).some(function (a) {
+      var ms = a && GASTA_A_MENSAGEM.indexOf(a.Tipo) !== -1 ? emMs(a.Em) : null;
+      return ms !== null && ms >= emMs(entrada.Em);
+    });
+    return falou ? '' : texto;
   }
   // Etapa que dá o texto: a do lead ou, se foi o sistema que o moveu, a de
   // antes, para a conversa seguir de onde o vendedor parou (28/12/2026).
   function etapaDaMensagem(lead) {
-    return entradaPeloSistema(lead) || String((lead && lead.Etapa) || '').trim();
+    return entradaPeloSistema(lead) || etapaDe(lead);
   }
   /**
    * Número da tentativa que vai sair agora: as Tentativas de Contato gravadas
@@ -125,17 +153,19 @@
   function capitalizar(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ''; }
 
   function mensagem(etapa, dados) {
+    return preencher(textoDaTentativa(etapa, (dados || {}).tentativa), dados);
+  }
+  function preencher(texto, dados) {
     var d = dados || {};
     var nome = capitalizar(primeiro(d.nome));
     var vendedor = capitalizar(primeiro(d.vendedor)) || 'a equipe';
-    var texto = textoDaTentativa(etapa, d.tentativa);
     // Sem nome no cadastro, "Oi, !" vira "Oi!".
     return texto.replace(nome ? /\{nome\}/g : /, \{nome\}/g, nome).replace(/\{vendedor\}/g, vendedor);
   }
 
   var api = {
     APROVADO: APROVADO, POR_ETAPA: POR_ETAPA, VARIACOES: VARIACOES, PADRAO: PADRAO, PADRAO_VARIACOES: PADRAO_VARIACOES,
-    mensagem: mensagem, numeroDaTentativa: numeroDaTentativa, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
+    mensagem: mensagem, preencher: preencher, mensagemPropria: mensagemPropria, numeroDaTentativa: numeroDaTentativa, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SupervisorMensagens = api;
