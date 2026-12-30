@@ -43,6 +43,8 @@ C.fsApagar_=(cfg,caminho)=>{ const [col,id]=caminho.split('/'); apagados.push(ca
 C.fsBatchGet_=(cfg,caminhos)=>{ const out={}; caminhos.forEach(c=>{ const [col,id]=c.split('/'); if(doc(col,id))out[c]=JSON.parse(JSON.stringify(doc(col,id))); }); return out; };
 C.fsCommit_=(cfg,writes)=>{
   commits.push(writes.length);
+  writes.filter(w=>w.delete).forEach(w=>C.fsApagar_(cfg,caminhoDe(w.delete)));
+  writes=writes.filter(w=>w.update);
   for(const w of writes){
     const [col,id]=caminhoDe(w.update.name).split('/');
     if(w.currentDocument&&w.currentDocument.exists&&!doc(col,id))return false;
@@ -291,6 +293,13 @@ assert.ok(commits.length<=5,'gravação em lote: '+commits.length+' pedidos');
 assert.ok(Object.keys(db.funil).every(id=>db.funil[id].SupervisorAvisoId));
 pushes=[]; agoraMs+=15*60000; C.supervisorVarrer();
 assert.equal(pushes.length,0);
+// Dia seguinte, com 260 perguntas antigas para trocar: o encerramento também vai em lote.
+cheio(); delete db.funil.a;
+Object.keys(db.funil).forEach(id=>{ const av='supervisor_pergunta:'+id+':2026-11-04-9'; db.funil[id].SupervisorAvisoId=av; db.notificacoes[av]={tipo:'supervisor_pergunta'}; });
+C.supervisorVarrer();
+assert.equal(lembretes().length,260);
+assert.ok(commits.length<=5,'encerramento em lote: '+commits.length+' pedidos');
+assert.equal(Object.keys(db.notificacoes).filter(k=>k.includes('2026-11-04')).length,0);
 
 // Lead excluído no meio: o lote inteiro é recusado, os outros saem um a um.
 cheio();

@@ -186,6 +186,12 @@ const espera=()=>new Promise(r=>setImmediate(r));
   campos['fat-salvarBtn'].onclick(); await espera();
   assert.match(campos['fat-msg'].textContent,/hoje às/);
   assert.equal(chamadas.length,0);
+  // À mão, sem data: agenda a pergunta. Com data futura: não mexe.
+  abrir({}); F.atividade('c'); campos['fat-salvarBtn'].onclick(); await espera();
+  assert.equal(typeof chamadas[0].dados.supervisorPerguntaEm,'number');
+  assert.ok(!('moverAoEnviar' in chamadas[0].dados));
+  abrir({proximoContatoEm:agora+3*DIA}); F.atividade('c'); campos['fat-salvarBtn'].onclick(); await espera();
+  assert.equal(chamadas[0].dados.supervisorPerguntaEm,undefined);
 
   // Data futura que já estava marcada e não mudou: não mexe nela nem no aviso.
   abrir({proximoContatoEm:agora+3*DIA+12345});

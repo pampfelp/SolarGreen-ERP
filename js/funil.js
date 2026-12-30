@@ -1325,7 +1325,10 @@
           mostrarToastFunil((resp&&resp.erro)||'Não foi possível salvar o próximo contato.',true);
         }).catch(function(err){ mostrarToastFunil('Erro de conexão — próximo contato não salvo: '+err.message,true); });
       }
-      apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:tipo,observacao:obs,resolverAviso:resolverNaTentativa}).then(function(resp){
+      // Contato registrado à mão sem próxima data: o sistema pergunta, e cobra se
+      // ninguém marcar (2026-12-30). Data futura já marcada segue como está.
+      var semData=!pedeData&&aceitaProximoContato(funilRecords[indice].etapa,funilRecords[indice].pipeline)&&!SR().temDataValida(proximoAntes,Date.now());
+      apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:tipo,observacao:obs,resolverAviso:resolverNaTentativa,supervisorPerguntaEm:semData?SR().horarioDaPergunta(Date.now()):undefined}).then(function(resp){
         if(!resp||!resp.ok){
           var idx=funilRecords.findIndex(function(x){return String(x.id)===String(idLead);});
           if(idx!==-1){

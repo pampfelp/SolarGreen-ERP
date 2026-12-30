@@ -93,7 +93,7 @@
     var a=n.acao||{}, etapa=a.etapa||'';
     if(n.tipo==='supervisor_contato')return 'Contato marcado'+(n.enviarEmMs?' para '+hora(n.enviarEmMs):'')+(etapa?' · '+etapa:'');
     if(n.tipo==='supervisor_pergunta')return a.motivo==='semData'?'Não marcou a próxima data'+(etapa?' · '+etapa:''):'Falta marcar a próxima data';
-    if(a.motivo==='retorno')return 'Não falou no dia combinado, '+R().textoDataHora(a.combinadoEm)+(etapa?' · '+etapa:'');
+    if(a.motivo==='retorno')return 'Não falou em '+R().textoDataHora(a.combinadoEm)+(etapa?' · '+etapa:'');
     return (etapa?etapa+' · ':'')+'prazo vencido';
   }
   function nome(n){ return (n.acao&&n.acao.nome)||String(n.titulo||'').replace(/ está sem próximo contato$/,'').replace(/^Falar com | hoje$/g,'')||'Cliente'; }

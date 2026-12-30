@@ -7431,8 +7431,15 @@ function cobrancaInstalarGatilho() {
     var contato = ultimaAtividadeMs(lead.atividades, [TIPO_TENTATIVA].concat(TIPOS_CONVERSA));
     if (combinado !== null && (contato === null || contato < inicioDoDia(combinado))) return 'retorno';
     if (s.noSupervisor && s.cor === 'red') return 'vermelho';
-    var perguntou = String(lead.avisoId || '').indexOf(TIPOS_AVISO.pergunta + ':') === 0;
-    return combinado !== null || perguntou ? 'semData' : '';
+    return combinado !== null || perguntaSemResposta(lead) ? 'semData' : '';
+  }
+  // Pergunta feita antes de um script mover o lead (reabordagem de 28/12/2026) não
+  // vira cobrança: seriam centenas de clientes que ninguém chamou de novo ainda.
+  function perguntaSemResposta(lead) {
+    var a = lerIdAviso(lead.avisoId);
+    if (!a || a.tipo !== TIPOS_AVISO.pergunta) return false;
+    var feitaEm = Number(a.chave) || dataTextoMs(a.chave) || 0;
+    return !(lead.transicoes || []).some(function (t) { return t && t.Origem === ORIGEM_SISTEMA && emMs(t.Em) > feitaEm; });
   }
 
   // ── Fila diária das cobranças ───────────────────────────────────────────
@@ -7684,11 +7691,16 @@ function supervisorGravarLead_(cfg, idLead, campos, apagar) {
 
 // Lembrete ou cobrança de data (chave dia-hora) trocado pelo do horário seguinte
 // é apagado (o sininho mostra um só por lead); os demais ficam como resolvidos.
+function supervisorEscritaEncerrar_(cfg, idAviso, substituido) {
+  var a = SupervisorRegras.lerIdAviso(idAviso);
+  var w = fsUpdate_(cfg, 'notificacoes/' + idAviso, { resolvidaEm: Date.now() }, { exists: true });
+  var apagar = substituido && a.tipo !== SupervisorRegras.TIPOS_AVISO.contato && a.chave.indexOf('-') !== -1;
+  return apagar ? { delete: w.update.name } : w;
+}
 function supervisorEncerrarAviso_(cfg, idAviso, substituido) {
   var a = SupervisorRegras.lerIdAviso(idAviso);
   if (!a) return;
-  if (substituido && a.tipo !== SupervisorRegras.TIPOS_AVISO.contato && a.chave.indexOf('-') !== -1) { fsApagar_(cfg, 'notificacoes/' + idAviso); return; }
-  try { fsCommit_(cfg, [fsUpdate_(cfg, 'notificacoes/' + idAviso, { resolvidaEm: Date.now() }, { exists: true })]); }
+  try { fsCommit_(cfg, [supervisorEscritaEncerrar_(cfg, idAviso, substituido)]); }
   catch (e) { console.error('Supervisor: não resolveu ' + idAviso + ': ' + e.message); }
 }
 
@@ -7713,7 +7725,7 @@ function supervisorLembretes_(ctx) {
 // ou só grava se enviarEmMs está no futuro) e marca o lead. Os que saem no push
 // de resumo vão em lote: um a um, 50 levavam até 37 s (medido em 15/12) e, sem
 // teto por vendedor (30/12), a lista podia passar dos 6 min do Apps Script.
-var SUPERVISOR_LOTE = 100;   // avisos por pedido (duas escritas cada)
+var SUPERVISOR_LOTE = 100;   // avisos por pedido (até três escritas cada)
 function supervisorCriarAvisos_(ctx, pedidos) {
   if (!pedidos.length) return;
   var S = ctx.S, cfg = ctx.cfg, nomes = {};
@@ -7771,16 +7783,13 @@ function supervisorCriarAvisos_(ctx, pedidos) {
       var p = item.p;
       escritas.push(notifEscrita_(cfg, [p.lead.idVendedor], item.msg, Date.now()));
       escritas.push(supervisorEscritaLead_(cfg, p.lead.id, { SupervisorAvisoId: p.id }, p.apagar));
+      if (p.lead.avisoId !== p.id && S.lerIdAviso(p.lead.avisoId)) escritas.push(supervisorEscritaEncerrar_(cfg, p.lead.avisoId, true));
     });
     try { gravou = fsCommit_(cfg, escritas); }
     catch (e) { console.error('Supervisor: lote recusado, vai um a um: ' + e.message); }
-    // O lote é tudo ou nada: um lead excluído no meio derruba os outros, então repete um a um.
+    // O lote é tudo ou nada: um lead ou aviso excluído no meio derruba os outros, então repete um a um.
     if (!gravou) { lote.forEach(umPorUm); continue; }
-    lote.forEach(function (item) {
-      var p = item.p;
-      if (item.msg.semPush) contarNoResumo(p);
-      if (p.lead.avisoId && p.lead.avisoId !== p.id) supervisorEncerrarAviso_(cfg, p.lead.avisoId, true);
-    });
+    lote.forEach(function (item) { if (item.msg.semPush) contarNoResumo(item.p); });
   }
   Object.keys(resumo).forEach(function (idV) {
     try { supervisorResumoPush_(cfg, idV, resumo[idV], ctx.agora); }

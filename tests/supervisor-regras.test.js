@@ -166,6 +166,10 @@ assert.deepEqual(R.montarFila([],PIPES,['v1'],agora),{});
   assert.equal(p({proximoContatoEm:ontem,atividades:[ativ('Ligação',B(2026,11,3,10))]}),'retorno'); // falou antes do combinado
   assert.equal(p({proximoContatoEm:ontem,atividades:[ativ('Ligação',B(2026,11,4,16))]}),'semData'); // falou e não marcou a próxima
   assert.equal(p({avisoId:perg}),'semData');                                                 // pergunta sem resposta
+  const script={Etapa:'Negociação',Em:new Date(B(2026,11,4,16)).toISOString(),Origem:'sistema',De:'Retomar Contato'};
+  assert.equal(p({avisoId:perg,transicoes:[script]}),'');                                    // pergunta anterior ao script não cobra
+  assert.equal(p({avisoId:'supervisor_pergunta:L:'+B(2026,11,4,17,30),transicoes:[script]}),'semData');
+  assert.equal(p({avisoId:'supervisor_pergunta:L:2026-11-05-9',transicoes:[script]}),'semData');
   assert.equal(p({avisoId:perg,proximoContatoEm:B(2026,11,9,10)}),'');                       // marcou: para de cobrar
   assert.equal(p({avisoId:perg,transicoes:[entrou('Negociação',agora-30*DIA)]}),'vermelho'); // prazo vencido vem antes
   const novo=o=>p(Object.assign({etapa:'Novo Lead',transicoes:[entrou('Novo Lead',agora-90*DIA)]},o));

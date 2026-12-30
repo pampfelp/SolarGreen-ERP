@@ -276,8 +276,15 @@
     var contato = ultimaAtividadeMs(lead.atividades, [TIPO_TENTATIVA].concat(TIPOS_CONVERSA));
     if (combinado !== null && (contato === null || contato < inicioDoDia(combinado))) return 'retorno';
     if (s.noSupervisor && s.cor === 'red') return 'vermelho';
-    var perguntou = String(lead.avisoId || '').indexOf(TIPOS_AVISO.pergunta + ':') === 0;
-    return combinado !== null || perguntou ? 'semData' : '';
+    return combinado !== null || perguntaSemResposta(lead) ? 'semData' : '';
+  }
+  // Pergunta feita antes de um script mover o lead (reabordagem de 28/12/2026) não
+  // vira cobrança: seriam centenas de clientes que ninguém chamou de novo ainda.
+  function perguntaSemResposta(lead) {
+    var a = lerIdAviso(lead.avisoId);
+    if (!a || a.tipo !== TIPOS_AVISO.pergunta) return false;
+    var feitaEm = Number(a.chave) || dataTextoMs(a.chave) || 0;
+    return !(lead.transicoes || []).some(function (t) { return t && t.Origem === ORIGEM_SISTEMA && emMs(t.Em) > feitaEm; });
   }
 
   // ── Fila diária das cobranças ───────────────────────────────────────────
