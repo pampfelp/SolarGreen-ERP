@@ -152,9 +152,10 @@ const espera=()=>new Promise(r=>setImmediate(r));
   await espera();
   assert.equal(F.lead('c').atividades.length,4);
   assert.match(chamadas[0].dados.observacao,/tentativa 3\)/);
-  assert.equal(chamadas[1].dados.proximoContatoEm,null);
-  assert.equal(typeof chamadas[1].dados.supervisorPerguntaEm,'number');
-  assert.equal(chamadas[1].dados.resolverAviso,'supervisor_lembrete:c:1');
+  assert.equal(chamadas[0].dados.proximoContatoEm,null);
+  assert.equal(typeof chamadas[0].dados.supervisorPerguntaEm,'number');
+  assert.equal(chamadas[0].dados.resolverAviso,'supervisor_lembrete:c:1');
+  assert.equal(chamadas.length,1);   // tentativa e data numa gravação só
   assert.equal(leadsAvisados[leadsAvisados.length-1][1].Atividades.length,4);
   F.contato('c');
   assert.equal(campos['fct-tentativa'].value,'4');
@@ -191,6 +192,7 @@ const espera=()=>new Promise(r=>setImmediate(r));
   campos['fct-enviarBtn'].onclick(); await espera();
   assert.deepEqual(chamadas.map(c=>c.acao),['registrarAtividadeFunil']);
   assert.equal(F.lead('c').proximoContatoEm,agora+3*DIA+12345);
+  assert.ok(!('proximoContatoEm' in chamadas[0].dados)&&!('resolverAviso' in chamadas[0].dados));
 
   // Data nova: grava e não agenda pergunta. Data passada ou pela metade: não envia.
   abrir({});
@@ -202,8 +204,8 @@ const espera=()=>new Promise(r=>setImmediate(r));
   const nova=R.camposDoMs(agora+4*DIA);
   campos['fct-proximoData'].value=nova.data; campos['fct-proximoHora'].value=nova.hora;
   campos['fct-enviarBtn'].onclick(); await espera();
-  assert.equal(chamadas[1].dados.proximoContatoEm,R.msDosCampos(nova.data,nova.hora));
-  assert.equal(chamadas[1].dados.supervisorPerguntaEm,null);
+  assert.equal(chamadas[0].dados.proximoContatoEm,R.msDosCampos(nova.data,nova.hora));
+  assert.equal(chamadas[0].dados.supervisorPerguntaEm,null);
 
   // Falha ao gravar: a tentativa e a data voltam ao que eram.
   respostaApi={ok:false,erro:'x'};
@@ -230,7 +232,7 @@ const espera=()=>new Promise(r=>setImmediate(r));
   campos['fct-enviarBtn'].onclick(); await espera();
   assert.equal(textoUrl(),'Oi, Maria! Aqui é Carla, da Solar Green. E a usina?');
   assert.equal(chamadas[0].dados.observacao,'Mensagem deste cliente (tentativa 2) aberta no WhatsApp pelo card.');
-  assert.equal(typeof chamadas[1].dados.supervisorPerguntaEm,'number');
+  assert.equal(typeof chamadas[0].dados.supervisorPerguntaEm,'number');
   // Já enviada: segue a cadência da etapa de antes.
   F.contato('c');
   assert.equal(campos['fct-tentativa'].value,'3');

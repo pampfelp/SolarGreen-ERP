@@ -1471,19 +1471,11 @@
       });
       mostrarToastFunil(motivo,true);
     }
-    function desfazerData(motivo){
-      aplicar(function(x){ x.proximoContatoEm=proximoAntes; });
-      mostrarToastFunil(motivo,true);
-    }
-    apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:nova.Tipo,observacao:obs}).then(function(resp){
-      if(!resp||!resp.ok){ desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.'); return; }
-      if(dataMantida)return;
-      // Só depois da tentativa aceita: a repetida não mexe na data que já estava marcada.
-      apiCall('atualizarProximoContatoFunil',{
-        idOportunidade:idLead, proximoContatoEm:proximoMs, supervisorPerguntaEm:pergunta, resolverAviso:lead.supervisorAvisoId||undefined
-      }).then(function(resp){
-        if(!resp||!resp.ok)desfazerData((resp&&resp.erro)||'Não foi possível salvar o próximo contato.');
-      }).catch(function(err){ desfazerData('Erro de conexão, próximo contato não salvo: '+err.message); });
+    // A data vai na mesma gravação: a tentativa repetida, recusada, não mexe nela.
+    var dados={idOportunidade:idLead,tipo:nova.Tipo,observacao:obs};
+    if(!dataMantida)Object.assign(dados,{proximoContatoEm:proximoMs,supervisorPerguntaEm:pergunta,resolverAviso:lead.supervisorAvisoId||undefined});
+    apiCall('registrarAtividadeFunil',dados).then(function(resp){
+      if(!resp||!resp.ok)desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.');
     }).catch(function(err){ desfazerTentativa('Erro de conexão, tentativa não registrada: '+err.message); });
   }
 

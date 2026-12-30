@@ -37,7 +37,9 @@
   function ordem(n){ return {pendente:0,depois:1,feito:2}[situacao(n)]; }
   function ordenar(lista){
     return lista.slice().sort(function(a,b){
-      return ordem(a)-ordem(b)||((a.enviarEmMs||a.criadoEmMs||0)-(b.enviarEmMs||b.criadoEmMs||0));
+      // Retorno combinado antes dos prazos vencidos: a lista das 9h não tem teto
+      // (30/12/2026) e só as primeiras linhas aparecem sem "Ver todos".
+      return ordem(a)-ordem(b)||(b.tipo==='supervisor_contato')-(a.tipo==='supervisor_contato')||((a.enviarEmMs||a.criadoEmMs||0)-(b.enviarEmMs||b.criadoEmMs||0));
     });
   }
   function contar(lista){
@@ -196,5 +198,5 @@
     if(/[?&]supervisao=1(&|$)/.test(location.search))abrir();
   }
 
-  window.SGSupervisao={init:init,abrir:abrir};
+  window.SGSupervisao={init:init,abrir:abrir,ordenar:ordenar};
 })();

@@ -496,14 +496,18 @@
 
   // Atividade do Funil (2026-08-26): mesmo padrão de Transicoes (arrayUnion
   // direto no doc, sem subcoleção) — Tipo/Em/Observacao por registro.
+  // proximoContatoEm e supervisorPerguntaEm (opcionais) vão na mesma gravação da
+  // tentativa: o celular pode suspender a página quando o WhatsApp abre.
   function registrarAtividadeFunil(p){
     var ref=db().collection('funil').doc(p.idOportunidade);
     function campos(){
-      return {
+      return semUndefined({
+        ProximoContatoEm:campoSupervisor(p.proximoContatoEm),
+        SupervisorPerguntaEm:campoSupervisor(p.supervisorPerguntaEm),
         // Origem (2026-11-05): 'supervisor' na tentativa do Enviar do aviso, ver
         // TENTATIVA_ZERA_PRAZO em js/supervisor-regras.js. Sem origem, igual a antes.
         Atividades: firebase.firestore.FieldValue.arrayUnion(semUndefined({Tipo:p.tipo,Em:new Date().toISOString(),Observacao:p.observacao||'',Origem:p.origem||undefined}))
-      };
+      });
     }
     // Uma tentativa por cliente por dia (2026-12-30): relê o lead na hora de
     // gravar, porque outra aba ou outro aparelho pode ter registrado antes.

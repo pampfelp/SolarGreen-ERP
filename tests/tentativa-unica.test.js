@@ -44,12 +44,13 @@ function banco(lead){
       }
     }
   });
-  firestore.FieldValue={arrayUnion:x=>({uniao:[x]}),delete:()=>undefined};
+  firestore.FieldValue={arrayUnion:x=>({uniao:[x]}),delete:()=>'APAGAR'};
   const fonte=ler('js/firestore-router.js');
   const ini=fonte.indexOf('  function registrarAtividadeFunil('), fim=fonte.indexOf('  // Data do próximo contato sem mexer na etapa');
   assert.ok(ini!==-1&&fim>ini,'registrarAtividadeFunil mudou de lugar: atualize o teste');
   const ctx={window:{SupervisorMensagens:M},firebase:{firestore},console,Date,Promise,Object,String};
   vm.runInNewContext(`function db(){ return firebase.firestore(); }
+    function campoSupervisor(v){ return v===null?firebase.firestore.FieldValue.delete():(typeof v==='number'?v:undefined); }
     function semUndefined(o){ var r={}; Object.keys(o).forEach(function(k){ if(o[k]!==undefined)r[k]=o[k]; }); return r; }
     ${fonte.slice(ini,fim)}; this.registrar=registrarAtividadeFunil;`,ctx);
   return {registrar:ctx.registrar,doc:()=>doc,avisos};
@@ -64,6 +65,15 @@ function banco(lead){
   assert.equal(rs.find(r=>!r.ok).jaRegistrada,true);
   assert.match(rs.find(r=>!r.ok).erro,/hoje/);
   assert.equal(b.avisos.length,1);
+  // A data vai junto na tentativa aceita; a repetida não mexe nela.
+  const c2=banco({Atividades:[],ProximoContatoEm:1});
+  await c2.registrar({idOportunidade:'a',tipo:T,proximoContatoEm:null,supervisorPerguntaEm:777});
+  assert.deepEqual([c2.doc().ProximoContatoEm,c2.doc().SupervisorPerguntaEm],['APAGAR',777]);
+  await c2.registrar({idOportunidade:'a',tipo:T,proximoContatoEm:555,supervisorPerguntaEm:888});
+  assert.deepEqual([c2.doc().ProximoContatoEm,c2.doc().SupervisorPerguntaEm,c2.doc().Atividades.length],['APAGAR',777,1]);
+  // Sem os campos (Inserir Atividade), a data fica como está.
+  const c3=banco({Atividades:[],ProximoContatoEm:1}); await c3.registrar({idOportunidade:'a',tipo:T});
+  assert.equal(c3.doc().ProximoContatoEm,1);
   // Conversa e ligação continuam livres no mesmo dia; ontem não trava hoje.
   assert.equal((await b.registrar({idOportunidade:'a',tipo:'Ligação'})).ok,true);
   assert.equal(b.doc().Atividades.length,2);
@@ -72,14 +82,14 @@ function banco(lead){
 
   // ── Aviso do sininho e tela Lembretes ──
   function aviso(leadLido,resposta){
-    const abertas=[], chamadas=[], toasts=[], funil=[];
+    const abertas=[], chamadas=[], dados=[], toasts=[], funil=[];
     const ctx={console,Promise,setTimeout,Date,document:{getElementById:()=>null,addEventListener(){}},
       firebase:{firestore:()=>({collection:()=>({doc:()=>({get:()=>Promise.resolve({exists:true,id:'L',data:()=>leadLido})})})})},
       window:{SupervisorRegras:R,SupervisorMensagens:M,SG_SESSION:{idVendedor:'v1',nome:'Carla'},open:u=>abertas.push(u),
         SGToast:{mostrar:t=>toasts.push(t)},funilApp:{abrirLead:id=>funil.push(id)},
-        SGAuth:{apiCall:(acao,d)=>{ chamadas.push(acao); return Promise.resolve(acao==='registrarAtividadeFunil'?resposta:{ok:true}); }}}};
+        SGAuth:{apiCall:(acao,d)=>{ chamadas.push(acao); dados.push(d); return Promise.resolve(acao==='registrarAtividadeFunil'?resposta:{ok:true}); }}}};
     vm.runInNewContext(ler('js/supervisor.js'),ctx);
-    return {S:ctx.window.SGSupervisor,abertas,chamadas,toasts,funil};
+    return {S:ctx.window.SGSupervisor,abertas,chamadas,dados,toasts,funil};
   }
   const n={id:'supervisor_lembrete:L:x',para:['v1'],acao:{tipo:'supervisor_lembrete',idOportunidade:'L',etapa:T,nome:'Maria',telefone:'(91) 98888-7777'}};
   const lead=at=>({Etapa:T,Transicoes:[],Atividades:at});
@@ -96,14 +106,25 @@ function banco(lead){
   assert.equal(a.S.enviar(n),true); await espera();
   assert.equal(a.S.enviar(n),false); await espera();
   assert.equal(a.abertas.length,1);
-  assert.deepEqual(a.chamadas,['registrarAtividadeFunil','atualizarProximoContatoFunil']);
-  // Recusado na gravação (outra aba chegou antes): não mexe na data nem agenda pergunta.
+  assert.deepEqual(a.chamadas,['registrarAtividadeFunil']);
+  assert.equal(a.dados[0].proximoContatoEm,null);
+  assert.equal(typeof a.dados[0].supervisorPerguntaEm,'number');
+  // Recusado na gravação (outra aba chegou antes): avisa e segue travado nesta tela.
   a=aviso(lead([]),{ok:false,jaRegistrada:true,erro:'Já houve tentativa hoje.'});
   a.S.enviar(n); await espera();
-  assert.deepEqual(a.chamadas,['registrarAtividadeFunil']);
+  assert.match(a.toasts[0],/hoje/);
+  assert.equal(a.S.enviar(n),false);
   // Sem telefone também devolve false: a tela Lembretes não pode marcar "Enviado".
   assert.equal(a.S.enviar({id:'z',acao:{idOportunidade:'L',nome:'X',telefone:''}}),false);
   assert.match(ler('js/supervisao.js'),/if\(window\.SGSupervisor\.enviar\(n\)\)_clicados\[id\]=true;/);
+
+  // Lista grande das 9h: o retorno combinado para as 15h fica no topo dos pendentes.
+  const cs={window:{},document:{},Date,setInterval(){}};
+  vm.runInNewContext(ler('js/supervisao.js'),cs);
+  const nove=Date.now()-6*3600000, muitos=Array.from({length:120},(_,i)=>({id:'l'+i,tipo:'supervisor_lembrete',para:['v1'],criadoEmMs:nove}));
+  const lista=cs.window.SGSupervisao.ordenar(muitos.concat([{id:'feito',tipo:'supervisor_contato',para:['v1'],resolvidaEm:1,criadoEmMs:nove},{id:'c15',tipo:'supervisor_contato',para:['v1'],criadoEmMs:nove+1,enviarEmMs:Date.now()-1000}]));
+  assert.equal(lista[0].id,'c15');
+  assert.equal(lista[121].id,'feito');
 
   console.log('tentativa-unica: ok');
 })().catch(e=>{ console.error(e); process.exit(1); });

@@ -129,7 +129,7 @@
     apiCall('registrarAtividadeFunil',{
       idOportunidade:a.idOportunidade, tipo:R().TIPO_TENTATIVA, origem:R().ORIGEM_SUPERVISOR,
       observacao:(propria?'Mensagem deste cliente':'Mensagem da etapa '+(etapa||''))+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
-      resolverAviso:notif.id
+      proximoContatoEm:null, supervisorPerguntaEm:pergunta, resolverAviso:notif.id
     }).then(function(resp){
       if(!resp||!resp.ok){
         // Falha de gravação não é tentativa feita: libera o botão de novo.
@@ -137,14 +137,8 @@
         toast((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.',true);
         return;
       }
-      // Só depois da tentativa aceita: a repetida não apaga a data nem agenda pergunta.
-      return apiCall('atualizarProximoContatoFunil',{
-        idOportunidade:a.idOportunidade, proximoContatoEm:null, supervisorPerguntaEm:pergunta
-      }).then(function(resp2){
-        if(!resp2||!resp2.ok){ toast((resp2&&resp2.erro)||'Não foi possível agendar a pergunta da próxima data.',true); return; }
-        toast('Tentativa registrada. Em '+R().textoDataHora(pergunta)+' eu pergunto a próxima data para falar com '+nomeCliente(a)+'.');
-      });
-    }).catch(function(err){ toast('Erro de conexão — tentativa ou pergunta não gravada: '+err.message,true); });
+      toast('Tentativa registrada. Em '+R().textoDataHora(pergunta)+' eu pergunto a próxima data para falar com '+nomeCliente(a)+'.');
+    }).catch(function(err){ toast('Erro de conexão — tentativa não registrada: '+err.message,true); });
     return true;
   }
 
