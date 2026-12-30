@@ -4725,6 +4725,11 @@ function disparoEnviarLote() {
         // O contato não tem culpa: fica na fila e a rodada para.
         disparoPagamentoFalhou_(cfg);
         livres = 0;
+      } else if (r.codigo === DISPARO_ERRO_TOKEN) {
+        // Token recusado (29/12: o app saiu do portfólio da Meta) vale para todos os
+        // contatos: este fica na fila, a rodada para e a próxima tenta de novo.
+        console.error('Disparo parado, a Meta recusou o token (190): ' + r.erro);
+        livres = 0;
       } else {
         fsCommit_(cfg, [fsUpdate_(cfg, 'disparos/' + d._id, { status: 'erro', erro: r.erro, erroCodigo: r.codigo || 0 })]);
       }
@@ -5172,6 +5177,7 @@ function disparoTratarStatus_(cfg, s) {
 }
 
 var DISPARO_ERRO_PAGAMENTO = 131042;
+var DISPARO_ERRO_TOKEN = 190;
 
 function disparoPagamentoFalhou_(cfg) {
   fsCommit_(cfg, [fsUpdate_(cfg, 'config/disparo_pagamento', { falhouEm: Date.now() })]);
