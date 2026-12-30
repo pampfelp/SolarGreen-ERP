@@ -151,6 +151,32 @@
     }).length;
   }
 
+  /**
+   * Uma Tentativa de Contato por cliente por dia de Belém (pedido do Felipe,
+   * 30/12/2026): enviar duas vezes por engano não conta de novo. Devolve a hora
+   * (ms) da tentativa de hoje que trava outra, ou null se está liberado. O
+   * retorno marcado para hoje, depois dela, libera mais uma quando chega a hora.
+   */
+  var FUSO_BELEM_MS = -3 * 3600000, DIA_MS = 86400000;
+  function diaBelem(ms) { return Math.floor((ms + FUSO_BELEM_MS) / DIA_MS); }
+  function tentativaDeHoje(lead, agoraMs) {
+    var ultima = null;
+    ((lead && lead.Atividades) || []).forEach(function (a) {
+      var ms = a && a.Tipo === 'Tentativa de Contato' ? emMs(a.Em) : null;
+      if (ms !== null && diaBelem(ms) === diaBelem(agoraMs) && (ultima === null || ms > ultima)) ultima = ms;
+    });
+    var retorno = lead && lead.ProximoContatoEm;
+    if (ultima !== null && typeof retorno === 'number' && retorno > ultima && retorno <= agoraMs) return null;
+    return ultima;
+  }
+  // Aviso para a tela quando a tentativa de hoje já foi feita, ou ''.
+  function avisoTentativaDeHoje(lead, agoraMs) {
+    var ms = tentativaDeHoje(lead, agoraMs);
+    if (ms === null) return '';
+    var hora = new Date(ms + FUSO_BELEM_MS).toISOString().slice(11, 16);
+    return 'Já houve tentativa de contato com este cliente hoje às ' + hora + '. A próxima fica liberada amanhã ou na hora do retorno marcado para hoje.';
+  }
+
   function primeiro(s) { return String(s == null ? '' : s).trim().split(/\s+/)[0] || ''; }
   function capitalizar(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ''; }
 
@@ -167,7 +193,7 @@
 
   var api = {
     APROVADO: APROVADO, POR_ETAPA: POR_ETAPA, VARIACOES: VARIACOES, PADRAO: PADRAO, PADRAO_VARIACOES: PADRAO_VARIACOES,
-    mensagem: mensagem, preencher: preencher, mensagemPropria: mensagemPropria, numeroDaTentativa: numeroDaTentativa, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
+    mensagem: mensagem, preencher: preencher, mensagemPropria: mensagemPropria, numeroDaTentativa: numeroDaTentativa, tentativaDeHoje: tentativaDeHoje, avisoTentativaDeHoje: avisoTentativaDeHoje, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SupervisorMensagens = api;

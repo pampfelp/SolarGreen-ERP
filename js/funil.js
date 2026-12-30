@@ -1292,6 +1292,8 @@
       var proximoMs=pedeData?lerCampoProximoContato('fat'):null;
       var erroData=pedeData?SR().erroDaData(proximoMs,Date.now()):'';
       if(erroData){ document.getElementById('fat-msg').textContent=erroData; return; }
+      var jaFoi=tipo==='Tentativa de Contato'?tentativaRepetida(funilRecords[indice]):'';
+      if(jaFoi){ document.getElementById('fat-msg').textContent=jaFoi; return; }
       var proximoAntes=funilRecords[indice].proximoContatoEm;
       // Tentativa que zera a cor (TENTATIVA_ZERA_PRAZO): o lembrete de vermelho pendente deixa de valer.
       var avisoPendente=funilRecords[indice].supervisorAvisoId;
@@ -1357,7 +1359,9 @@
    * a mensagem escrita para aquele cliente. Sem ela e sem etapa anterior não há
    * texto aprovado: a caixa abre vazia. Serviço Agendado segue sem o botão.
    */
-  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades,MensagemContato:r.mensagemContato,MensagemContatoEm:r.mensagemContatoEm}; }
+  function leadParaMensagem(r){ return {Etapa:r.etapa,Transicoes:r.transicoes,Atividades:r.atividades,MensagemContato:r.mensagemContato,MensagemContatoEm:r.mensagemContatoEm,ProximoContatoEm:r.proximoContatoEm}; }
+  // Uma tentativa por cliente por dia (2026-12-30): texto do aviso, ou '' se está liberado.
+  function tentativaRepetida(r){ return window.SupervisorMensagens?window.SupervisorMensagens.avisoTentativaDeHoje(leadParaMensagem(r),Date.now()):''; }
   function tentativaDoLead(r){ return window.SupervisorMensagens.numeroDaTentativa(leadParaMensagem(r)); }
   function telefoneWaDoLead(r){ return SR().telefoneWa(telefoneClienteFor(r.idCliente)||r.telefoneCliente); }
   function podeFazerContato(r){ return !!window.SupervisorMensagens&&aceitaProximoContato(r.etapa,r.pipeline); }
@@ -1396,8 +1400,9 @@
     preencherCampoProximoContato('fct',r.proximoContatoEm>Date.now()?r.proximoContatoEm:null);
     var dataInicial=lerCampoProximoContato('fct');
     var temTelefone=!!telefoneWaDoLead(r);
-    el('enviarBtn').disabled=!temTelefone;
-    el('msg').textContent=temTelefone?'':'Cliente sem telefone válido no cadastro. Corrija o cadastro para enviar.';
+    var repetida=tentativaRepetida(r);
+    el('enviarBtn').disabled=!temTelefone||!!repetida;
+    el('msg').textContent=temTelefone?repetida:'Cliente sem telefone válido no cadastro. Corrija o cadastro para enviar.';
     modal.classList.remove('hidden');
 
     function fechar(){ modal.classList.add('hidden'); }
@@ -1413,6 +1418,9 @@
       var lead=buscar();
       if(!lead){ fechar(); return; }
       if(lead.etapa!==r.etapa){ el('msg').textContent='O lead mudou de etapa. Feche e abra de novo para pegar a mensagem certa.'; return; }
+      // Confere o lead de agora: outra pessoa pode ter enviado com esta caixa aberta.
+      var jaFoi=tentativaRepetida(lead);
+      if(jaFoi){ el('msg').textContent=jaFoi; el('enviarBtn').disabled=true; return; }
       var texto=el('texto').value.trim();
       if(!texto){ el('msg').textContent='Escreva a mensagem antes de enviar.'; return; }
       var preencheuData=!!(el('proximoData').value||el('proximoHora').value);
@@ -1457,22 +1465,26 @@
     mostrarToastFunil('Tentativa registrada. '+(pergunta?'Em '+SR().textoDataHora(pergunta)+' eu pergunto a próxima data.':'Próximo contato em '+SR().textoDataHora(proximoMs)+'.'));
 
     function desfazerTentativa(motivo){
-      aplicar(function(x){ x.atividades=(x.atividades||[]).filter(function(a){return a!==nova;}); });
+      aplicar(function(x){
+        x.atividades=(x.atividades||[]).filter(function(a){return a!==nova;});
+        if(!dataMantida)x.proximoContatoEm=proximoAntes;
+      });
       mostrarToastFunil(motivo,true);
     }
-    apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:nova.Tipo,observacao:obs}).then(function(resp){
-      if(!resp||!resp.ok)desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.');
-    }).catch(function(err){ desfazerTentativa('Erro de conexão, tentativa não registrada: '+err.message); });
-    if(dataMantida)return;
     function desfazerData(motivo){
       aplicar(function(x){ x.proximoContatoEm=proximoAntes; });
       mostrarToastFunil(motivo,true);
     }
-    apiCall('atualizarProximoContatoFunil',{
-      idOportunidade:idLead, proximoContatoEm:proximoMs, supervisorPerguntaEm:pergunta, resolverAviso:lead.supervisorAvisoId||undefined
-    }).then(function(resp){
-      if(!resp||!resp.ok)desfazerData((resp&&resp.erro)||'Não foi possível salvar o próximo contato.');
-    }).catch(function(err){ desfazerData('Erro de conexão, próximo contato não salvo: '+err.message); });
+    apiCall('registrarAtividadeFunil',{idOportunidade:idLead,tipo:nova.Tipo,observacao:obs}).then(function(resp){
+      if(!resp||!resp.ok){ desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.'); return; }
+      if(dataMantida)return;
+      // Só depois da tentativa aceita: a repetida não mexe na data que já estava marcada.
+      apiCall('atualizarProximoContatoFunil',{
+        idOportunidade:idLead, proximoContatoEm:proximoMs, supervisorPerguntaEm:pergunta, resolverAviso:lead.supervisorAvisoId||undefined
+      }).then(function(resp){
+        if(!resp||!resp.ok)desfazerData((resp&&resp.erro)||'Não foi possível salvar o próximo contato.');
+      }).catch(function(err){ desfazerData('Erro de conexão, próximo contato não salvo: '+err.message); });
+    }).catch(function(err){ desfazerTentativa('Erro de conexão, tentativa não registrada: '+err.message); });
   }
 
   /**

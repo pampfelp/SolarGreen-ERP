@@ -104,7 +104,12 @@
   function recombinar(){
     var base=montar(_leads||[]).concat(montarDisparo(_interacoes)), ids={};
     base.forEach(function(n){ ids[n.id]=true; });
-    _todas=base.concat(montarNotificacoes(_notifs,ids)).sort(function(a,b){ return b.ms-a.ms; }).slice(0,MAX_LISTA);
+    // Lembretes têm cota própria: sem teto por dia (30/12/2026), a lista das 9h
+    // empurrava lead novo e OS para fora do sininho. Todos seguem em Lembretes.
+    var nSup=0, nOutros=0;
+    _todas=base.concat(montarNotificacoes(_notifs,ids)).sort(function(a,b){ return b.ms-a.ms; }).filter(function(n){
+      return /^supervisor_/.test(n.tipo)?nSup++<MAX_LISTA:nOutros++<MAX_LISTA;
+    });
   }
 
   function ehAtencao(n){ return n.tipo==='suspeito'||n.tipo==='erro'; }

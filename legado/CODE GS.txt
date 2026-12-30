@@ -4225,20 +4225,25 @@ function notifDocId_(notifId) {
   return String(notifId).replace(/\//g, '_').slice(0, 300);
 }
 
+// A escrita do documento, sem gravar (o supervisor junta várias num pedido só).
+function notifEscrita_(cfg, idsVendedores, msg, agora) {
+  var campos = {
+    titulo: String(msg.titulo || ''), corpo: String(msg.corpo || ''), url: String(msg.url || ''),
+    tag: String(msg.tag || ''), tipo: String(msg.tipo || ''), criadoEmMs: agora
+  };
+  if (Number(msg.enviarEmMs || 0) > 0) campos.enviarEmMs = Number(msg.enviarEmMs);
+  if (msg.acao) campos.acao = msg.acao;
+  if (msg.semPush) campos.pushEnviadoEm = agora;
+  var w = fsUpdateRico_(cfg, 'notificacoes/' + notifDocId_(msg.notifId), campos);
+  w.updateTransforms = [{ fieldPath: 'para', appendMissingElements: { values: idsVendedores.map(function (i) { return { stringValue: String(i) }; }) } }];
+  return w;
+}
+
 function notifGravar_(cfg, idsVendedores, msg, agora) {
   if (!msg.notifId) return '';
   var id = notifDocId_(msg.notifId);
   try {
-    var campos = {
-      titulo: String(msg.titulo || ''), corpo: String(msg.corpo || ''), url: String(msg.url || ''),
-      tag: String(msg.tag || ''), tipo: String(msg.tipo || ''), criadoEmMs: agora
-    };
-    if (Number(msg.enviarEmMs || 0) > 0) campos.enviarEmMs = Number(msg.enviarEmMs);
-    if (msg.acao) campos.acao = msg.acao;
-    if (msg.semPush) campos.pushEnviadoEm = agora;
-    var w = fsUpdateRico_(cfg, 'notificacoes/' + id, campos);
-    w.updateTransforms = [{ fieldPath: 'para', appendMissingElements: { values: idsVendedores.map(function (i) { return { stringValue: String(i) }; }) } }];
-    fsCommit_(cfg, [w]);
+    fsCommit_(cfg, [notifEscrita_(cfg, idsVendedores, msg, agora)]);
     return id;
   } catch (e) {
     console.error('Não gravou a notificação ' + id + ': ' + e.message);
@@ -7131,9 +7136,9 @@ function cobrancaInstalarGatilho() {
 //   supervisor_pergunta  1h30 depois do Enviar, ou às 17h30 do dia útil (o lote:
 //                        todas as que passariam disso saem juntas às 17h30); o
 //                        navegador grava a hora em SupervisorPerguntaEm.
-//   supervisor_lembrete  9h (era 9h/13h/16h até 08/12/2026), seg a sex: lead vermelho sem data, até 40
-//                        por vendedor ativo por dia (fila sorteada uma vez por dia
-//                        em Script Properties, SUPERVISOR_FILA).
+//   supervisor_lembrete  9h (era 9h/13h/16h até 08/12/2026), seg a sex: lead
+//                        vermelho sem data de vendedor ativo, todos, sem teto
+//                        por dia (30/12/2026; era até 40 por vendedor).
 // No lead fica SupervisorAvisoId, o aviso ainda pendente. A cada volta ele é
 // conferido contra o lead: se o vendedor já resolveu (enviou, pôs data, moveu
 // para etapa fora do supervisor), o aviso é marcado como resolvido e nunca é
@@ -7149,7 +7154,7 @@ function cobrancaInstalarGatilho() {
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (até 40 por vendedor por dia). Nada aqui toca em DOM, rede
+ * vermelhos sem data (todos, sem teto por dia). Nada aqui toca em DOM, rede
  * ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
@@ -7192,7 +7197,9 @@ function cobrancaInstalarGatilho() {
   var TENTATIVA_ZERA_PRAZO = 'todas';
   var ORIGEM_SUPERVISOR = 'supervisor';
 
-  var LIMITE_POR_VENDEDOR = 40;  // era 25 até 15/12/2026 (pedido do Felipe)
+  // Sem teto: todo lead vencido entra na lista do dia (pedido do Felipe,
+  // 30/12/2026). Já foi 25 e, desde 15/12, 40.
+  var LIMITE_POR_VENDEDOR = Infinity;
   // Seg a sex. Era 9h, 13h e 16h; desde 08/12/2026 só 9h (pedido do Felipe).
   var HORAS_LEMBRETE = [9];
   var JANELA_LEMBRETE_MS = HORA_MS;      // gatilho atrasado ainda manda dentro de 1 h
@@ -7200,14 +7207,6 @@ function cobrancaInstalarGatilho() {
   var LOTE_HORA = 17, LOTE_MINUTO = 30;  // pergunta que passaria disso vai às 17h30
 
   var TIPOS_AVISO = { contato: 'supervisor_contato', lembrete: 'supervisor_lembrete', pergunta: 'supervisor_pergunta' };
-
-  // Foco temporário da lista de lembretes (pedido do Felipe, 08/12/2026): de
-  // 08/12 a 22/12 a lista só traz leads de Retomar Contato. A data marcada e a
-  // pergunta da próxima data seguem iguais. Em 23/12 a lista volta a trazer
-  // todas as etapas sozinha (o horário das 9h fica); depois este bloco pode sair.
-  var FOCO_ETAPA = 'Retomar Contato';
-  var FOCO_DE = Date.UTC(2026, 11, 8, 3, 0);    // 08/12/2026 00:00 de Belém
-  var FOCO_ATE = Date.UTC(2026, 11, 23, 3, 0);  // 23/12/2026 00:00 de Belém
 
   // ── Texto ───────────────────────────────────────────────────────────────
   function normalizar(s) {
@@ -7292,12 +7291,6 @@ function cobrancaInstalarGatilho() {
       if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + HORAS_LEMBRETE[i], hora: HORAS_LEMBRETE[i], ms: ms };
     }
     return null;
-  }
-
-  // Foco temporário: o período está valendo? A etapa entra na lista de lembretes?
-  function emFoco(agoraMs) { return agoraMs >= FOCO_DE && agoraMs < FOCO_ATE; }
-  function etapaNaListaDeLembretes(nomeEtapa, agoraMs) {
-    return !emFoco(agoraMs) || normalizar(nomeEtapa) === normalizar(FOCO_ETAPA);
   }
 
   // ── Pipeline e etapa ────────────────────────────────────────────────────
@@ -7420,7 +7413,7 @@ function cobrancaInstalarGatilho() {
 
   // ── Fila diária dos vermelhos sem data ──────────────────────────────────
   /**
-   * Até `limite` leads por vendedor ativo, divididos entre as etapas: uma
+   * Os leads de cada vendedor ativo (até `limite`, se vier), entre as etapas: uma
    * rodada pega o mais vermelho de cada etapa, a próxima o segundo, e assim
    * por diante. A etapa cujo mais vermelho está mais atrasado começa a rodada.
    * Pergunta da próxima data sem resposta não tira o lead da lista (pedido do
@@ -7436,7 +7429,6 @@ function cobrancaInstalarGatilho() {
       if (ativos.indexOf(v) === -1) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
       if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;
-      if (!etapaNaListaDeLembretes(l.etapa, agoraMs)) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
     });
@@ -7483,7 +7475,7 @@ function cobrancaInstalarGatilho() {
     if (!(a.tipo === TIPOS_AVISO.lembrete ? s.noSupervisor : s.avisaData)) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
-    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData && etapaNaListaDeLembretes(lead.etapa, agoraMs);
+    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData;
     return false;
   }
 
@@ -7533,7 +7525,6 @@ function cobrancaInstalarGatilho() {
     diasEntre: diasEntre, dataTextoMs: dataTextoMs,
     msDosCampos: msDosCampos, camposDoMs: camposDoMs, textoDataHora: textoDataHora, erroDaData: erroDaData,
     horarioDaPergunta: horarioDaPergunta, horarioDoLembrete: horarioDoLembrete,
-    emFoco: emFoco, etapaNaListaDeLembretes: etapaNaListaDeLembretes,
     pipelineDoSupervisor: pipelineDoSupervisor, idPipelineDoLead: idPipelineDoLead, etapaConfig: etapaConfig,
     ETAPAS_SO_COM_DATA: ETAPAS_SO_COM_DATA, ORIGEM_SISTEMA: ORIGEM_SISTEMA,
     etapaNoSupervisor: etapaNoSupervisor, etapaAvisaData: etapaAvisaData,
@@ -7548,7 +7539,6 @@ function cobrancaInstalarGatilho() {
 // <<< fim da cópia de js/supervisor-regras.js <<<
 
 var SUPERVISOR_ANTECEDENCIA_MS = 15 * 60000;   // intervalo do gatilho
-var SUPERVISOR_PROP_FILA = 'SUPERVISOR_FILA';
 var SUPERVISOR_PROP_HORARIO = 'SUPERVISOR_ULTIMO_LEMBRETE';
 var SUPERVISOR_TAGS = { supervisor_contato: 'supervisor-contato', supervisor_lembrete: 'supervisor-lembrete', supervisor_pergunta: 'supervisor-pergunta' };
 
@@ -7598,14 +7588,16 @@ function supervisorVarrer() {
 
     // 4. Lembrete dos vermelhos sem data, nos horários.
     if (fazLembrete) {
-      supervisorLembretes_(ctx, horario, props).forEach(function (p) {
-        var l = atual(p.lead);
-        pedidos.push({ tipo: S.TIPOS_AVISO.lembrete, lead: l, id: S.idAviso(S.TIPOS_AVISO.lembrete, l.id, horario.chave), atrasoDias: p.atraso });
+      supervisorLembretes_(ctx).forEach(function (p) {
+        var l = atual(p.lead), id = S.idAviso(S.TIPOS_AVISO.lembrete, l.id, horario.chave);
+        if (l.avisoId === id) return;   // já criado por uma volta que caiu no meio
+        pedidos.push({ tipo: S.TIPOS_AVISO.lembrete, lead: l, id: id, atrasoDias: p.atraso });
       });
-      props.setProperty(SUPERVISOR_PROP_HORARIO, horario.chave);
     }
 
     supervisorCriarAvisos_(ctx, pedidos);
+    // Só depois de gravar: se a lista for grande e a volta cair, a próxima completa.
+    if (fazLembrete) props.setProperty(SUPERVISOR_PROP_HORARIO, horario.chave);
   } finally {
     lock.releaseLock();
   }
@@ -7647,10 +7639,13 @@ function supervisorConsulta_(cfg, campo, op1, v1, op2, v2) {
 }
 
 // Grava campos no lead e apaga os listados em `apagar` (campo na máscara sem valor).
-function supervisorGravarLead_(cfg, idLead, campos, apagar) {
+function supervisorEscritaLead_(cfg, idLead, campos, apagar) {
   var w = fsUpdate_(cfg, 'funil/' + idLead, campos, { exists: true });
   (apagar || []).forEach(function (k) { w.updateMask.fieldPaths.push(fsCampoMascara_(k)); });
-  return fsCommit_(cfg, [w]);
+  return w;
+}
+function supervisorGravarLead_(cfg, idLead, campos, apagar) {
+  return fsCommit_(cfg, [supervisorEscritaLead_(cfg, idLead, campos, apagar)]);
 }
 
 // Lembrete trocado pelo do horário seguinte é apagado (o sininho mostra um só
@@ -7663,41 +7658,25 @@ function supervisorEncerrarAviso_(cfg, idAviso, substituido) {
   catch (e) { console.error('Supervisor: não resolveu ' + idAviso + ': ' + e.message); }
 }
 
-// Fila do dia: sorteada no primeiro horário do dia e guardada; nos outros
-// horários só relê os leads dela. Devolve os que ainda estão vermelhos e sem data.
-function supervisorLembretes_(ctx, horario, props) {
-  var S = ctx.S, dia = S.chaveDia(ctx.agora), leads = {};
+// Todos os leads vencidos de hoje. Lê o funil de novo a cada chamada: se a
+// volta anterior caiu no meio, esta completa o que faltou.
+function supervisorLembretes_(ctx) {
+  var S = ctx.S, leads = {}, out = [];
   var ativos = ctx.vendedores.filter(ehVendedorAtivoFs_).map(function (v) { return String(v.IdVendedor); });
-  var fila = null;
-  try { fila = JSON.parse(props.getProperty(SUPERVISOR_PROP_FILA) || 'null'); } catch (e) { fila = null; }
-  if (!fila || fila.dia !== dia) {
-    var todos = fsListar_(ctx.cfg, 'funil').map(supervisorLead_);
-    todos.forEach(function (l) { leads[l.id] = l; });
-    fila = { dia: dia, porVendedor: S.montarFila(todos, ctx.pipelines, ativos, ctx.agora) };
-    props.setProperty(SUPERVISOR_PROP_FILA, JSON.stringify(fila));
-  } else {
-    var caminhos = [];
-    Object.keys(fila.porVendedor).forEach(function (v) { fila.porVendedor[v].forEach(function (id) { caminhos.push('funil/' + id); }); });
-    var lidos = caminhos.length ? fsBatchGet_(ctx.cfg, caminhos) : {};
-    Object.keys(lidos).forEach(function (k) { var d = lidos[k]; d._id = k.split('/').pop(); leads[d._id] = supervisorLead_(d); });
-  }
-  var out = [];
-  Object.keys(fila.porVendedor).forEach(function (v) {
-    if (ativos.indexOf(v) === -1) return;
-    fila.porVendedor[v].forEach(function (id) {
-      var l = leads[id];
-      if (!l || l.idVendedor !== v) return;   // excluído ou mudou de dono
-      var s = S.situacaoDoLead(l, ctx.pipelines, ctx.agora);
-      if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;   // já resolvido: não reenvia
-      if (!S.etapaNaListaDeLembretes(l.etapa, ctx.agora)) return;   // foco temporário (08/12 a 22/12)
-      out.push({ lead: l, atraso: s.atraso });
-    });
+  var todos = fsListar_(ctx.cfg, 'funil').map(supervisorLead_);
+  todos.forEach(function (l) { leads[l.id] = l; });
+  var fila = S.montarFila(todos, ctx.pipelines, ativos, ctx.agora);
+  Object.keys(fila).forEach(function (v) {
+    fila[v].forEach(function (id) { out.push({ lead: leads[id], atraso: S.situacaoDoLead(leads[id], ctx.pipelines, ctx.agora).atraso }); });
   });
   return out;
 }
 
 // Grava cada aviso pelo enviarPush_ (que grava em notificacoes e manda o push,
-// ou só grava se enviarEmMs está no futuro) e marca o lead.
+// ou só grava se enviarEmMs está no futuro) e marca o lead. Os que saem no push
+// de resumo vão em lote: um a um, 50 levavam até 37 s (medido em 15/12) e, sem
+// teto por vendedor (30/12), a lista podia passar dos 6 min do Apps Script.
+var SUPERVISOR_LOTE = 100;   // avisos por pedido (duas escritas cada)
 function supervisorCriarAvisos_(ctx, pedidos) {
   if (!pedidos.length) return;
   var S = ctx.S, cfg = ctx.cfg, nomes = {};
@@ -7716,7 +7695,7 @@ function supervisorCriarAvisos_(ctx, pedidos) {
   // Vendedor com mais de um aviso para agora recebe um push só, de resumo
   // (queixa de 05/11: 25 pushes de uma vez às 13h). Cada aviso fica no sininho.
   function agora_(p) { return !(p.enviarEmMs && p.enviarEmMs > ctx.agora); }
-  var imediatos = {}, resumo = {};
+  var imediatos = {}, resumo = {}, emLote = [];
   pedidos.forEach(function (p) { if (agora_(p)) imediatos[p.lead.idVendedor] = (imediatos[p.lead.idVendedor] || 0) + 1; });
   pedidos.forEach(function (p) {
     var l = p.lead, c = clientes['clientes/' + l.idCliente] || {};
@@ -7724,22 +7703,45 @@ function supervisorCriarAvisos_(ctx, pedidos) {
     var tel = S.telefoneWa(l.telefone || c.Telefone || '');
     var texto = S.textoDoAviso(p.tipo, { nome: nome, etapa: l.etapa, temTelefone: !!tel, atrasoDias: p.atrasoDias || 0 });
     var agrupar = agora_(p) && imediatos[l.idVendedor] > 1;
+    var item = { p: p, msg: {
+      titulo: texto.titulo, corpo: texto.corpo,
+      url: 'index.html?lead=' + encodeURIComponent(l.id) + '&notif=' + encodeURIComponent(p.id),
+      tag: SUPERVISOR_TAGS[p.tipo], notifId: p.id, tipo: p.tipo,
+      enviarEmMs: p.enviarEmMs && p.enviarEmMs > ctx.agora ? p.enviarEmMs : undefined,
+      semPush: agrupar || undefined,
+      acao: { tipo: p.tipo, idOportunidade: l.id, etapa: l.etapa, nome: nome, telefone: tel, nomeVendedor: nomes[l.idVendedor] || '' }
+    } };
+    if (agrupar) emLote.push(item); else umPorUm(item);
+  });
+  function umPorUm(item) {
+    var p = item.p, l = p.lead;
     try {
-      enviarPush_(cfg, [l.idVendedor], {
-        titulo: texto.titulo, corpo: texto.corpo,
-        url: 'index.html?lead=' + encodeURIComponent(l.id) + '&notif=' + encodeURIComponent(p.id),
-        tag: SUPERVISOR_TAGS[p.tipo], notifId: p.id, tipo: p.tipo,
-        enviarEmMs: p.enviarEmMs && p.enviarEmMs > ctx.agora ? p.enviarEmMs : undefined,
-        semPush: agrupar || undefined,
-        acao: { tipo: p.tipo, idOportunidade: l.id, etapa: l.etapa, nome: nome, telefone: tel, nomeVendedor: nomes[l.idVendedor] || '' }
-      });
-      if (agrupar) (resumo[l.idVendedor] = resumo[l.idVendedor] || []).push(p.tipo);
+      enviarPush_(cfg, [l.idVendedor], item.msg);
+      if (item.msg.semPush) contarNoResumo(p);
       if (l.avisoId && l.avisoId !== p.id) supervisorEncerrarAviso_(cfg, l.avisoId, true);
       supervisorGravarLead_(cfg, l.id, { SupervisorAvisoId: p.id }, p.apagar);
     } catch (e) {
       console.error('Supervisor: aviso ' + p.id + ' falhou: ' + e.message);
     }
-  });
+  }
+  function contarNoResumo(p) { (resumo[p.lead.idVendedor] = resumo[p.lead.idVendedor] || []).push(p.tipo); }
+  for (var i = 0; i < emLote.length; i += SUPERVISOR_LOTE) {
+    var lote = emLote.slice(i, i + SUPERVISOR_LOTE), escritas = [], gravou = false;
+    lote.forEach(function (item) {
+      var p = item.p;
+      escritas.push(notifEscrita_(cfg, [p.lead.idVendedor], item.msg, Date.now()));
+      escritas.push(supervisorEscritaLead_(cfg, p.lead.id, { SupervisorAvisoId: p.id }, p.apagar));
+    });
+    try { gravou = fsCommit_(cfg, escritas); }
+    catch (e) { console.error('Supervisor: lote recusado, vai um a um: ' + e.message); }
+    // O lote é tudo ou nada: um lead excluído no meio derruba os outros, então repete um a um.
+    if (!gravou) { lote.forEach(umPorUm); continue; }
+    lote.forEach(function (item) {
+      var p = item.p;
+      contarNoResumo(p);
+      if (p.lead.avisoId && p.lead.avisoId !== p.id) supervisorEncerrarAviso_(cfg, p.lead.avisoId, true);
+    });
+  }
   Object.keys(resumo).forEach(function (idV) {
     try { supervisorResumoPush_(cfg, idV, resumo[idV], ctx.agora); }
     catch (e) { console.error('Supervisor: resumo para ' + idV + ' falhou: ' + e.message); }

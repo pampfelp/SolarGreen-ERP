@@ -152,9 +152,9 @@
     var n=_itens.filter(function(x){ return x.id===id; })[0];
     if(!n||!window.SGSupervisor)return;
     if(n.tipo==='supervisor_pergunta'){ window.SGSupervisor.perguntar(n); return; }
-    // Enviar abre o WhatsApp na hora; marca aqui para não abrir duas vezes enquanto o servidor resolve.
-    _clicados[id]=true;
-    window.SGSupervisor.enviar(n);
+    // Enviar abre o WhatsApp na hora; marca aqui para não abrir duas vezes enquanto o
+    // servidor resolve. Envio barrado (já houve tentativa hoje, sem telefone) não é "Enviado".
+    if(window.SGSupervisor.enviar(n))_clicados[id]=true;
     render();
   }
 

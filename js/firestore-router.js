@@ -497,12 +497,29 @@
   // Atividade do Funil (2026-08-26): mesmo padrão de Transicoes (arrayUnion
   // direto no doc, sem subcoleção) — Tipo/Em/Observacao por registro.
   function registrarAtividadeFunil(p){
-    return db().collection('funil').doc(p.idOportunidade).update({
-      // Origem (2026-11-05): 'supervisor' na tentativa do Enviar do aviso, ver
-      // TENTATIVA_ZERA_PRAZO em js/supervisor-regras.js. Sem origem, igual a antes.
-      Atividades: firebase.firestore.FieldValue.arrayUnion(semUndefined({Tipo:p.tipo,Em:new Date().toISOString(),Observacao:p.observacao||'',Origem:p.origem||undefined}))
-    }).then(function(){ resolverAvisoSupervisor(p.resolverAviso); return {ok:true}; })
-      .catch(function(err){ return {ok:false,erro:err.message}; });
+    var ref=db().collection('funil').doc(p.idOportunidade);
+    function campos(){
+      return {
+        // Origem (2026-11-05): 'supervisor' na tentativa do Enviar do aviso, ver
+        // TENTATIVA_ZERA_PRAZO em js/supervisor-regras.js. Sem origem, igual a antes.
+        Atividades: firebase.firestore.FieldValue.arrayUnion(semUndefined({Tipo:p.tipo,Em:new Date().toISOString(),Observacao:p.observacao||'',Origem:p.origem||undefined}))
+      };
+    }
+    // Uma tentativa por cliente por dia (2026-12-30): relê o lead na hora de
+    // gravar, porque outra aba ou outro aparelho pode ter registrado antes.
+    var M=window.SupervisorMensagens, repetida='';
+    var gravar=(p.tipo==='Tentativa de Contato'&&M)
+      ? db().runTransaction(function(t){
+          return t.get(ref).then(function(snap){
+            repetida=M.avisoTentativaDeHoje(snap.data(),Date.now());
+            if(!repetida)t.update(ref,campos());
+          });
+        })
+      : ref.update(campos());
+    return gravar.then(function(){
+      if(repetida)return {ok:false,jaRegistrada:true,erro:repetida};
+      resolverAvisoSupervisor(p.resolverAviso); return {ok:true};
+    }).catch(function(err){ return {ok:false,erro:err.message}; });
   }
 
   // Supervisor de vendas (2026-11-05). Campo em ms: número grava, null apaga,

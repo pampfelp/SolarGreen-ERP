@@ -92,15 +92,18 @@
     });
   }
 
+  // Devolve true só quando o WhatsApp foi aberto.
   function enviar(notif){
     var a=(notif&&notif.acao)||{};
-    if(!a.idOportunidade){ toast('Aviso sem lead.',true); return; }
-    if(notif.resolvidaEm){ toast('Esse aviso já foi resolvido.'); abrirLead(a.idOportunidade); return; }
+    if(!a.idOportunidade){ toast('Aviso sem lead.',true); return false; }
+    if(notif.resolvidaEm){ toast('Esse aviso já foi resolvido.'); abrirLead(a.idOportunidade); return false; }
+    var repetida=window.SupervisorMensagens.avisoTentativaDeHoje(_leads[notif.id],Date.now());
+    if(repetida){ toast(repetida,true); abrirLead(a.idOportunidade); return false; }
     var tel=R().telefoneWa(a.telefone);
     if(!tel){
       toast(nomeCliente(a)+' está sem telefone no cadastro. Atualize o cliente e registre o contato pelo Funil.',true);
       abrirLead(a.idOportunidade);
-      return;
+      return false;
     }
     // Quem manda assina: a gestão mandando pelo lead de um vendedor (tela
     // Supervisão, 06/11) usa o próprio nome, não o do dono do lead.
@@ -117,20 +120,32 @@
     // Abre antes de qualquer espera, senão o navegador bloqueia a janela.
     window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(texto),'_blank','noopener');
 
+    // Conta já nesta tela: um segundo clique antes da resposta não abre de novo.
+    var nova={Tipo:R().TIPO_TENTATIVA,Em:new Date().toISOString()};
+    lead=_leads[notif.id]=Object.assign(lead||{},{IdFunil:a.idOportunidade});
+    leadMudou(a.idOportunidade,{Atividades:(lead.Atividades||[]).concat([nova])});
+
     var pergunta=R().horarioDaPergunta(Date.now());
     apiCall('registrarAtividadeFunil',{
       idOportunidade:a.idOportunidade, tipo:R().TIPO_TENTATIVA, origem:R().ORIGEM_SUPERVISOR,
       observacao:(propria?'Mensagem deste cliente':'Mensagem da etapa '+(etapa||''))+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
       resolverAviso:notif.id
     }).then(function(resp){
-      if(!resp||!resp.ok)toast((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.',true);
-    }).catch(function(err){ toast('Erro de conexão — tentativa não registrada: '+err.message,true); });
-    apiCall('atualizarProximoContatoFunil',{
-      idOportunidade:a.idOportunidade, proximoContatoEm:null, supervisorPerguntaEm:pergunta
-    }).then(function(resp){
-      if(!resp||!resp.ok){ toast((resp&&resp.erro)||'Não foi possível agendar a pergunta da próxima data.',true); return; }
-      toast('Tentativa registrada. Em '+R().textoDataHora(pergunta)+' eu pergunto a próxima data para falar com '+nomeCliente(a)+'.');
-    }).catch(function(err){ toast('Erro de conexão — pergunta não agendada: '+err.message,true); });
+      if(!resp||!resp.ok){
+        // Falha de gravação não é tentativa feita: libera o botão de novo.
+        if(!resp||!resp.jaRegistrada)leadMudou(a.idOportunidade,{Atividades:((_leads[notif.id]||{}).Atividades||[]).filter(function(x){ return x!==nova; })});
+        toast((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.',true);
+        return;
+      }
+      // Só depois da tentativa aceita: a repetida não apaga a data nem agenda pergunta.
+      return apiCall('atualizarProximoContatoFunil',{
+        idOportunidade:a.idOportunidade, proximoContatoEm:null, supervisorPerguntaEm:pergunta
+      }).then(function(resp2){
+        if(!resp2||!resp2.ok){ toast((resp2&&resp2.erro)||'Não foi possível agendar a pergunta da próxima data.',true); return; }
+        toast('Tentativa registrada. Em '+R().textoDataHora(pergunta)+' eu pergunto a próxima data para falar com '+nomeCliente(a)+'.');
+      });
+    }).catch(function(err){ toast('Erro de conexão — tentativa ou pergunta não gravada: '+err.message,true); });
+    return true;
   }
 
   function perguntar(notif){

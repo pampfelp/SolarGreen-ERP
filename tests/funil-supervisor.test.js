@@ -12,7 +12,7 @@ const M=require('../js/supervisor-mensagens.js');
 const campos={}, abertas=[], leadsAvisados=[];
 let respostaApi={ok:true};
 function campo(id){
-  if(!/^(fct-|fContatoModal)/.test(id))return null;
+  if(!/^(fct-|fat-|fContatoModal|fAtividadeModal)/.test(id))return null;
   const classes=new Set(['hidden']);
   return campos[id]=campos[id]||{value:'',innerHTML:'',textContent:'',disabled:false,style:{},classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)}};
 }
@@ -40,7 +40,7 @@ vm.runInNewContext(source.replace(marker,`  render=function(){}; garantirDataVis
     definir:function(leads,pipes){ funilRecords=leads; funilPipelines=pipes; },
     lead:function(id){ return funilRecords.filter(function(x){return x.id===id;})[0]; },
     enriquecer:enriquecerComSLA, mover:moverLeadParaEtapa, pede:pedeProximoContato,
-    aceita:aceitaProximoContato, peloSistema:entrouPeloSistema, contato:abrirModalContato, pode:podeFazerContato, cliente:function(id,c){ clientesMap[id]=c; }
+    aceita:aceitaProximoContato, peloSistema:entrouPeloSistema, contato:abrirModalContato, atividade:abrirModalAtividade, pode:podeFazerContato, cliente:function(id,c){ clientesMap[id]=c; }
   };\n${marker}`),context);
 const F=context.window.funilTeste;
 
@@ -158,6 +158,33 @@ const espera=()=>new Promise(r=>setImmediate(r));
   assert.equal(leadsAvisados[leadsAvisados.length-1][1].Atividades.length,4);
   F.contato('c');
   assert.equal(campos['fct-tentativa'].value,'4');
+  // Segundo envio no mesmo dia (30/12): botão travado com a hora do primeiro, e nem o clique passa.
+  assert.equal(campos['fct-enviarBtn'].disabled,true);
+  assert.match(campos['fct-msg'].textContent,/hoje às \d\d:\d\d/);
+  chamadas=[]; campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(abertas.length,1);
+  assert.equal(chamadas.length,0);
+  assert.equal(F.lead('c').atividades.length,4);
+  // Caixa aberta antes de outra pessoa enviar: o clique confere o lead de agora.
+  abrir({});
+  assert.equal(campos['fct-enviarBtn'].disabled,false);
+  F.lead('c').atividades=[tent(0)];
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(abertas.length,1); assert.equal(chamadas.length,0);
+  // Recusado na gravação: desfaz a tentativa e não mexe na data.
+  abrir({proximoContatoEm:agora-DIA});
+  respostaApi={ok:false,jaRegistrada:true,erro:'x'};
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.deepEqual(chamadas.map(c=>c.acao),['registrarAtividadeFunil']);
+  assert.equal(F.lead('c').atividades.length,0);
+  assert.equal(F.lead('c').proximoContatoEm,agora-DIA);
+  respostaApi={ok:true};
+  abertas.length=1;
+  // Inserir Atividade à mão: a tentativa repetida não entra; a conversa entra.
+  abrir({atividades:[tent(0)]}); F.atividade('c');
+  campos['fat-salvarBtn'].onclick(); await espera();
+  assert.match(campos['fat-msg'].textContent,/hoje às/);
+  assert.equal(chamadas.length,0);
 
   // Data futura que já estava marcada e não mudou: não mexe nela nem no aviso.
   abrir({proximoContatoEm:agora+3*DIA+12345});

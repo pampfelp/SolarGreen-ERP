@@ -27,7 +27,7 @@ const C=context, S=context.SupervisorRegras;
 assert.ok(S&&typeof S.montarFila==='function','a cópia da regra não definiu SupervisorRegras no Apps Script');
 
 // ── Firestore de mentira ──
-let db, pushes, apagados;
+let db, pushes, apagados, commits=[];
 const BASE='https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents';
 const caminhoDe=nome=>nome.split('/documents/')[1];
 function doc(col,id){ return (db[col]||{})[id]; }
@@ -42,16 +42,22 @@ C.fsListar_=(cfg,col)=>Object.keys(db[col]||{}).map(id=>Object.assign({_id:id},J
 C.fsApagar_=(cfg,caminho)=>{ const [col,id]=caminho.split('/'); apagados.push(caminho); delete db[col][id]; };
 C.fsBatchGet_=(cfg,caminhos)=>{ const out={}; caminhos.forEach(c=>{ const [col,id]=c.split('/'); if(doc(col,id))out[c]=JSON.parse(JSON.stringify(doc(col,id))); }); return out; };
 C.fsCommit_=(cfg,writes)=>{
+  commits.push(writes.length);
   for(const w of writes){
     const [col,id]=caminhoDe(w.update.name).split('/');
     if(w.currentDocument&&w.currentDocument.exists&&!doc(col,id))return false;
   }
   writes.forEach(w=>{
     const [col,id]=caminhoDe(w.update.name).split('/');
+    const aviso=col==='notificacoes'&&w.updateTransforms;   // aviso novo gravado em lote, sem push próprio
     db[col]=db[col]||{}; const d=db[col][id]=db[col][id]||{};
     w.updateMask.fieldPaths.forEach(k=>{
       if(w.update.fields[k]!==undefined)d[k]=C.fsLerValor_(w.update.fields[k]); else delete d[k];
     });
+    if(aviso){
+      d.para=w.updateTransforms[0].appendMissingElements.values.map(v=>v.stringValue);
+      pushes.push(Object.assign({notifId:id,semPush:!!d.pushEnviadoEm||undefined},d));
+    }
   });
   return true;
 };
@@ -93,7 +99,7 @@ function lead(id,o){
     DataCriacao:'2026-09-01',Transicoes:[{Etapa:'Tentativa de Contato',Em:iso(B(2026,10,20,10))}]},o);
 }
 function reset(){
-  pushes=[]; apagados=[]; resumos=[];
+  pushes=[]; apagados=[]; resumos=[]; commits=[];
   Object.keys(props).forEach(k=>delete props[k]);
   db={
     funil_pipelines:{com:{IdPipeline:'com',Nome:'Comercial',Ordem:1,Etapas:etapas}},
@@ -140,7 +146,7 @@ assert.equal(db.funil.c.SupervisorAvisoId,pc.notifId);
 assert.equal(db.funil.f.SupervisorPerguntaEm,undefined);            // já tinha data: só perde a pergunta
 assert.equal(db.funil.d.SupervisorAvisoId,undefined);               // Perdido: aviso resolvido
 assert.ok(db.notificacoes['supervisor_contato:d:1'].resolvidaEm);
-assert.equal(JSON.parse(props.SUPERVISOR_FILA).dia,'2026-11-05');
+assert.equal(props.SUPERVISOR_ULTIMO_LEMBRETE,'2026-11-05-9');
 // Queixa de 05/11: os três avisos de agora do v1 (b, e, c) vão para o sininho sem push
 // próprio e saem num push só de resumo; o contato agendado (a) segue com o seu.
 assert.deepEqual(pushes.filter(p=>p.semPush).map(p=>p.acao.idOportunidade).sort(),['b','c','e']);
@@ -155,8 +161,6 @@ assert.equal(resumos[1].titulo,'Supervisão: Marcilene');
 assert.equal(resumos[1].corpo,'Marcilene tem 3 clientes para chamar agora.');
 assert.equal(resumos[1].tag,'supervisor-copia-v1');
 assert.equal(resumos[1].url,'index.html?supervisao=1');
-// c entrou na fila, mas na mesma volta recebeu a pergunta (um aviso por lead).
-assert.deepEqual(JSON.parse(props.SUPERVISOR_FILA).porVendedor,{v1:['b','c','e']});
 
 // ── 2) Nova volta no mesmo horário não repete nada ──
 pushes=[];
@@ -195,9 +199,7 @@ assert.equal(pushes.filter(p=>p.tipo==='supervisor_lembrete').length,0);
 pushes=[];
 agoraMs=B(2026,11,9,9,0);
 C.supervisorVarrer();
-const fila=JSON.parse(props.SUPERVISOR_FILA);
-assert.equal(fila.dia,'2026-11-09');
-assert.ok(fila.porVendedor.v1.indexOf('a')!==-1,'data vencida sem ação volta para a fila');
+assert.ok(tipos().indexOf('supervisor_lembrete:a')!==-1,'data vencida sem ação volta para a fila');
 assert.ok(db.notificacoes['supervisor_contato:a:'+B(2026,11,5,9,10)].resolvidaEm,'contato de quinta trocado pelo lembrete');
 assert.equal(db.funil.e.SupervisorAvisoId,'supervisor_lembrete:e:2026-11-09-9');
 assert.ok(pushes.every(p=>p.para[0]==='v1'));
@@ -229,5 +231,46 @@ delete db.funil.a.ProximoContatoEm; db.funil.a.SupervisorPerguntaEm=B(2026,11,5,
 agoraMs=B(2026,11,5,10,30);
 C.supervisorVarrer();
 assert.ok(String(db.funil.a.SupervisorAvisoId).startsWith('supervisor_pergunta:a:'));
+
+// ── Sem teto (30/12): 260 vencidos em três etapas, mais o contato combinado do dia ──
+function cheio(){
+  reset();
+  Object.keys(db.funil).forEach(id=>{ if(id!=='a')delete db.funil[id]; });
+  ['Tentativa de Contato','Negociação','Retomar Contato'].forEach((etapa,e)=>{
+    for(let i=0;i<(e===0?200:30);i++)db.funil['x'+e+'_'+i]=lead('x'+e+'_'+i,{Etapa:etapa,Transicoes:[{Etapa:etapa,Em:iso(B(2026,10,1,10))}]});
+  });
+  agoraMs=B(2026,11,5,9,0);
+}
+etapas.push({Nome:'Retomar Contato',Papel:'',DiasVermelho:3});
+const lembretes=()=>pushes.filter(p=>p.tipo==='supervisor_lembrete');
+cheio();
+C.supervisorVarrer();
+assert.equal(lembretes().length,260);
+assert.deepEqual([...new Set(lembretes().map(p=>p.acao.etapa))].sort(),['Negociação','Retomar Contato','Tentativa de Contato']);
+assert.ok(tipos().indexOf('supervisor_contato:a')!==-1);
+assert.equal(resumos[0].corpo,'260 clientes para chamar agora. Toque para abrir a lista com a mensagem pronta.');
+assert.ok(commits.length<=5,'gravação em lote: '+commits.length+' pedidos');
+assert.ok(Object.keys(db.funil).every(id=>db.funil[id].SupervisorAvisoId));
+pushes=[]; agoraMs+=15*60000; C.supervisorVarrer();
+assert.equal(pushes.length,0);
+
+// Lead excluído no meio: o lote inteiro é recusado, os outros saem um a um.
+cheio();
+const listar=C.fsListar_;
+C.fsListar_=(cfg,col)=>{ const r=listar(cfg,col); if(col==='funil')delete db.funil.x0_5; return r; };
+C.supervisorVarrer(); C.fsListar_=listar;
+assert.equal(Object.keys(db.funil).filter(id=>db.funil[id].SupervisorAvisoId).length,260);   // 259 vencidos e o contato
+assert.equal(db.funil.x0_5,undefined);
+
+// A volta caiu depois do primeiro lote: a das 9h15 completa sem repetir ninguém.
+cheio();
+const criar=C.supervisorCriarAvisos_;
+C.supervisorCriarAvisos_=(ctx,pedidos)=>{ criar(ctx,pedidos.slice(0,100)); throw new Error('tempo esgotado'); };
+assert.throws(()=>C.supervisorVarrer(),/tempo esgotado/);
+C.supervisorCriarAvisos_=criar;
+assert.equal(props.SUPERVISOR_ULTIMO_LEMBRETE,undefined);
+agoraMs+=15*60000; C.supervisorVarrer();
+assert.equal(lembretes().length,260);
+assert.equal(new Set(lembretes().map(p=>p.notifId)).size,260);
 
 console.log('supervisor-gas: ok');

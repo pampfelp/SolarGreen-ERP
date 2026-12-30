@@ -3,7 +3,7 @@
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (até 40 por vendedor por dia). Nada aqui toca em DOM, rede
+ * vermelhos sem data (todos, sem teto por dia). Nada aqui toca em DOM, rede
  * ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
@@ -46,7 +46,9 @@
   var TENTATIVA_ZERA_PRAZO = 'todas';
   var ORIGEM_SUPERVISOR = 'supervisor';
 
-  var LIMITE_POR_VENDEDOR = 40;  // era 25 até 15/12/2026 (pedido do Felipe)
+  // Sem teto: todo lead vencido entra na lista do dia (pedido do Felipe,
+  // 30/12/2026). Já foi 25 e, desde 15/12, 40.
+  var LIMITE_POR_VENDEDOR = Infinity;
   // Seg a sex. Era 9h, 13h e 16h; desde 08/12/2026 só 9h (pedido do Felipe).
   var HORAS_LEMBRETE = [9];
   var JANELA_LEMBRETE_MS = HORA_MS;      // gatilho atrasado ainda manda dentro de 1 h
@@ -54,14 +56,6 @@
   var LOTE_HORA = 17, LOTE_MINUTO = 30;  // pergunta que passaria disso vai às 17h30
 
   var TIPOS_AVISO = { contato: 'supervisor_contato', lembrete: 'supervisor_lembrete', pergunta: 'supervisor_pergunta' };
-
-  // Foco temporário da lista de lembretes (pedido do Felipe, 08/12/2026): de
-  // 08/12 a 22/12 a lista só traz leads de Retomar Contato. A data marcada e a
-  // pergunta da próxima data seguem iguais. Em 23/12 a lista volta a trazer
-  // todas as etapas sozinha (o horário das 9h fica); depois este bloco pode sair.
-  var FOCO_ETAPA = 'Retomar Contato';
-  var FOCO_DE = Date.UTC(2026, 11, 8, 3, 0);    // 08/12/2026 00:00 de Belém
-  var FOCO_ATE = Date.UTC(2026, 11, 23, 3, 0);  // 23/12/2026 00:00 de Belém
 
   // ── Texto ───────────────────────────────────────────────────────────────
   function normalizar(s) {
@@ -146,12 +140,6 @@
       if (agoraMs >= ms && agoraMs < ms + JANELA_LEMBRETE_MS) return { chave: chaveDia(agoraMs) + '-' + HORAS_LEMBRETE[i], hora: HORAS_LEMBRETE[i], ms: ms };
     }
     return null;
-  }
-
-  // Foco temporário: o período está valendo? A etapa entra na lista de lembretes?
-  function emFoco(agoraMs) { return agoraMs >= FOCO_DE && agoraMs < FOCO_ATE; }
-  function etapaNaListaDeLembretes(nomeEtapa, agoraMs) {
-    return !emFoco(agoraMs) || normalizar(nomeEtapa) === normalizar(FOCO_ETAPA);
   }
 
   // ── Pipeline e etapa ────────────────────────────────────────────────────
@@ -274,7 +262,7 @@
 
   // ── Fila diária dos vermelhos sem data ──────────────────────────────────
   /**
-   * Até `limite` leads por vendedor ativo, divididos entre as etapas: uma
+   * Os leads de cada vendedor ativo (até `limite`, se vier), entre as etapas: uma
    * rodada pega o mais vermelho de cada etapa, a próxima o segundo, e assim
    * por diante. A etapa cujo mais vermelho está mais atrasado começa a rodada.
    * Pergunta da próxima data sem resposta não tira o lead da lista (pedido do
@@ -290,7 +278,6 @@
       if (ativos.indexOf(v) === -1) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
       if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;
-      if (!etapaNaListaDeLembretes(l.etapa, agoraMs)) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
     });
@@ -337,7 +324,7 @@
     if (!(a.tipo === TIPOS_AVISO.lembrete ? s.noSupervisor : s.avisaData)) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
-    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData && etapaNaListaDeLembretes(lead.etapa, agoraMs);
+    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData;
     return false;
   }
 
@@ -387,7 +374,6 @@
     diasEntre: diasEntre, dataTextoMs: dataTextoMs,
     msDosCampos: msDosCampos, camposDoMs: camposDoMs, textoDataHora: textoDataHora, erroDaData: erroDaData,
     horarioDaPergunta: horarioDaPergunta, horarioDoLembrete: horarioDoLembrete,
-    emFoco: emFoco, etapaNaListaDeLembretes: etapaNaListaDeLembretes,
     pipelineDoSupervisor: pipelineDoSupervisor, idPipelineDoLead: idPipelineDoLead, etapaConfig: etapaConfig,
     ETAPAS_SO_COM_DATA: ETAPAS_SO_COM_DATA, ORIGEM_SISTEMA: ORIGEM_SISTEMA,
     etapaNoSupervisor: etapaNoSupervisor, etapaAvisaData: etapaAvisaData,
