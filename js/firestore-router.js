@@ -497,16 +497,22 @@
   // Atividade do Funil (2026-08-26): mesmo padrão de Transicoes (arrayUnion
   // direto no doc, sem subcoleção) — Tipo/Em/Observacao por registro.
   // proximoContatoEm e supervisorPerguntaEm (opcionais) vão na mesma gravação da
-  // tentativa: o celular pode suspender a página quando o WhatsApp abre.
+  // tentativa: o celular pode suspender a página quando o WhatsApp abre. O mesmo
+  // vale para moverAoEnviar ({de, para}): muda a etapa se o lead ainda está em `de`.
   function registrarAtividadeFunil(p){
     var ref=db().collection('funil').doc(p.idOportunidade);
-    function campos(){
+    function campos(etapaAtual){
+      var agora=new Date().toISOString(), m=p.moverAoEnviar, uniao=firebase.firestore.FieldValue.arrayUnion;
+      var mover=!!m&&String(etapaAtual||'').trim()===m.de;
       return semUndefined({
+        Etapa:mover?m.para:undefined,
+        EtapasPassadas:mover?uniao(m.para):undefined,
+        Transicoes:mover?uniao({Etapa:m.para,Em:agora}):undefined,
         ProximoContatoEm:campoSupervisor(p.proximoContatoEm),
         SupervisorPerguntaEm:campoSupervisor(p.supervisorPerguntaEm),
         // Origem (2026-11-05): 'supervisor' na tentativa do Enviar do aviso, ver
         // TENTATIVA_ZERA_PRAZO em js/supervisor-regras.js. Sem origem, igual a antes.
-        Atividades: firebase.firestore.FieldValue.arrayUnion(semUndefined({Tipo:p.tipo,Em:new Date().toISOString(),Observacao:p.observacao||'',Origem:p.origem||undefined}))
+        Atividades: uniao(semUndefined({Tipo:p.tipo,Em:agora,Observacao:p.observacao||'',Origem:p.origem||undefined}))
       });
     }
     // Uma tentativa por cliente por dia (2026-12-30): relê o lead na hora de
@@ -516,7 +522,7 @@
       ? db().runTransaction(function(t){
           return t.get(ref).then(function(snap){
             repetida=M.avisoTentativaDeHoje(snap.data(),Date.now());
-            if(!repetida)t.update(ref,campos());
+            if(!repetida)t.update(ref,campos((snap.data()||{}).Etapa));
           });
         })
       : ref.update(campos());

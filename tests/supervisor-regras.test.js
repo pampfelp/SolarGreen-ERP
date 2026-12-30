@@ -157,6 +157,33 @@ const comPergunta=base.map(x=>x.id==='datavelha'?Object.assign({},x,{avisoId:'su
 assert.equal(R.montarFila(comPergunta,PIPES,['v1'],agora).v1[0],'datavelha');   // pergunta sem resposta não tira da lista (15/12)
 assert.deepEqual(R.montarFila([],PIPES,['v1'],agora),{});
 
+// ── O que cobrar (30/12/2026) ──
+{
+  const verde=[entrou('Negociação',agora-DIA)], p=o=>R.pendenciaDoLead(lead(Object.assign({etapa:'Negociação',transicoes:verde},o)),PIPES,agora);
+  const ontem=B(2026,11,4,15), perg='supervisor_pergunta:L:1';
+  assert.equal(p({}),'');                                                                    // no prazo e nunca perguntado
+  assert.equal(p({proximoContatoEm:ontem}),'retorno');                                       // combinado que passou, mesmo no prazo da etapa
+  assert.equal(p({proximoContatoEm:ontem,atividades:[ativ('Ligação',B(2026,11,3,10))]}),'retorno'); // falou antes do combinado
+  assert.equal(p({proximoContatoEm:ontem,atividades:[ativ('Ligação',B(2026,11,4,16))]}),'semData'); // falou e não marcou a próxima
+  assert.equal(p({avisoId:perg}),'semData');                                                 // pergunta sem resposta
+  assert.equal(p({avisoId:perg,proximoContatoEm:B(2026,11,9,10)}),'');                       // marcou: para de cobrar
+  assert.equal(p({avisoId:perg,transicoes:[entrou('Negociação',agora-30*DIA)]}),'vermelho'); // prazo vencido vem antes
+  const novo=o=>p(Object.assign({etapa:'Novo Lead',transicoes:[entrou('Novo Lead',agora-90*DIA)]},o));
+  assert.equal(novo({}),'');                                                                 // Novo Lead segue fora dos prazos
+  assert.equal(novo({proximoContatoEm:ontem}),'retorno');
+  assert.equal(p({etapa:'Perdido',proximoContatoEm:ontem,transicoes:[entrou('Perdido',ontem)]}),'');
+  // Gestão é cobrada pelo combinado, não pelo prazo da etapa.
+  const dono=[lead({id:'g1',idVendedor:'ceo',etapa:'Negociação',transicoes:verde,proximoContatoEm:ontem}),lead({id:'g2',idVendedor:'ceo',transicoes:[entrou('Tentativa de Contato',agora-60*DIA)]})];
+  assert.deepEqual(R.montarFila(dono,PIPES,['v1'],agora,0,['ceo']),{ceo:['g1']});
+  assert.deepEqual(R.montarFila(dono,PIPES,['v1'],agora),{});
+  const l=lead({etapa:'Negociação',transicoes:verde,proximoContatoEm:ontem}), id=R.idAviso(R.TIPOS_AVISO.lembrete,'L','2026-11-05-9');
+  assert.equal(R.avisoAindaVale(id,l,PIPES,agora),true);
+  assert.equal(R.avisoAindaVale(id,Object.assign({},l,{proximoContatoEm:B(2026,11,9,10)}),PIPES,agora),false);
+  assert.equal(R.textoDoAviso(R.TIPOS_AVISO.lembrete,{nome:'MARIA LIMA',etapa:'Negociação',temTelefone:true,motivo:'retorno',combinadoEm:ontem}).titulo,'Você não falou com Maria');
+  assert.match(R.textoDoAviso(R.TIPOS_AVISO.lembrete,{nome:'Maria',motivo:'retorno',combinadoEm:ontem,temTelefone:true}).corpo,/04\/11\/2026 às 15:00/);
+  assert.equal(R.textoDoAviso(R.TIPOS_AVISO.pergunta,{nome:'Maria',motivo:'semData'}).titulo,'Você não marcou a próxima data de Maria');
+}
+
 // ── Avisos: id, validade e texto ──
 const T=R.TIPOS_AVISO;
 assert.equal(R.idAviso(T.contato,'ab12cd34',1762344000000),'supervisor_contato:ab12cd34:1762344000000');

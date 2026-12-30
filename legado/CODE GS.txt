@@ -4301,7 +4301,7 @@ function notifConsultarFaixa_(cfg, campo, de, ate) {
       { fieldFilter: { field: { fieldPath: campo }, op: 'GREATER_THAN_OR_EQUAL', value: fsValor_(de) } },
       { fieldFilter: { field: { fieldPath: campo }, op: 'LESS_THAN_OR_EQUAL', value: fsValor_(ate) } }
     ] } },
-    limit: 300
+    limit: 1000   // era 300: a lista das 9h não tem mais teto (30/12/2026)
   } });
   if (resp.getResponseCode() !== 200) throw new Error('Firestore recusou a consulta das notificações: ' + resp.getContentText().slice(0, 200));
   return JSON.parse(resp.getContentText()).filter(function (r) { return r.document; }).map(function (r) {
@@ -4337,7 +4337,7 @@ function notificacoesVarrer() {
     notifConsultarFaixa_(cfg, 'enviarEmMs', agora - 3 * 3600 * 1000, agora).concat(
       notifConsultarFaixa_(cfg, 'criadoEmMs', agora - 3600 * 1000, agora - 2 * 60 * 1000)
     ).forEach(function (d) {
-      if (vistos[d._id] || d.pushEnviadoEm) return;
+      if (vistos[d._id] || d.pushEnviadoEm || d.resolvidaEm) return;   // resolvido antes da hora não toca
       if (Number(d.enviarEmMs || 0) > agora) return;
       vistos[d._id] = true;
       devidos.push(d);
@@ -7133,12 +7133,16 @@ function cobrancaInstalarGatilho() {
 // supervisor - plano - 2026-11-05.md"):
 //   supervisor_contato   na data marcada: "Falar com Fulano hoje", botão Enviar
 //                        (o navegador abre o WhatsApp com a mensagem da etapa).
+//                        Entra na lista desde o começo do dia; o push sai na hora.
 //   supervisor_pergunta  1h30 depois do Enviar, ou às 17h30 do dia útil (o lote:
 //                        todas as que passariam disso saem juntas às 17h30); o
 //                        navegador grava a hora em SupervisorPerguntaEm.
 //   supervisor_lembrete  9h (era 9h/13h/16h até 08/12/2026), seg a sex: lead
 //                        vermelho sem data de vendedor ativo, todos, sem teto
-//                        por dia (30/12/2026; era até 40 por vendedor).
+//                        por dia (30/12/2026; era até 40 por vendedor). Também
+//                        cobra, todo dia útil, o combinado que passou sem
+//                        contato; a data que não foi marcada volta como
+//                        supervisor_pergunta (pendenciaDoLead).
 // No lead fica SupervisorAvisoId, o aviso ainda pendente. A cada volta ele é
 // conferido contra o lead: se o vendedor já resolveu (enviou, pôs data, moveu
 // para etapa fora do supervisor), o aviso é marcado como resolvido e nunca é
@@ -7154,8 +7158,9 @@ function cobrancaInstalarGatilho() {
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (todos, sem teto por dia). Nada aqui toca em DOM, rede
- * ou Firestore: entra dado, sai resultado.
+ * vermelhos sem data (todos, sem teto por dia). Combinado que passou sem contato
+ * e pergunta sem resposta são cobrados todo dia útil até alguém resolver. Nada
+ * aqui toca em DOM, rede ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
  * em Node (tests/supervisor-regras.test.js) e pelo Apps Script: a seção
@@ -7411,24 +7416,47 @@ function cobrancaInstalarGatilho() {
     };
   }
 
-  // ── Fila diária dos vermelhos sem data ──────────────────────────────────
+  /**
+   * O que cobrar deste lead na lista das 9h (pedido do Felipe, 30/12/2026):
+   *   retorno   o dia combinado passou e ninguém falou com o cliente
+   *   vermelho  prazo da etapa vencido e sem data
+   *   semData   falou (ou o sistema perguntou) e não marcou a próxima data
+   * '' quando há data de hoje em diante ou nada a cobrar. A etapa vermelha vem
+   * antes da falta de data: o lembrete dela já pede a mensagem e a data.
+   */
+  function pendenciaDoLead(lead, pipelines, agoraMs) {
+    var s = situacaoDoLead(lead, pipelines, agoraMs);
+    if (!s.semData || !s.avisaData) return '';
+    var combinado = typeof lead.proximoContatoEm === 'number' ? lead.proximoContatoEm : null;
+    var contato = ultimaAtividadeMs(lead.atividades, [TIPO_TENTATIVA].concat(TIPOS_CONVERSA));
+    if (combinado !== null && (contato === null || contato < inicioDoDia(combinado))) return 'retorno';
+    if (s.noSupervisor && s.cor === 'red') return 'vermelho';
+    var perguntou = String(lead.avisoId || '').indexOf(TIPOS_AVISO.pergunta + ':') === 0;
+    return combinado !== null || perguntou ? 'semData' : '';
+  }
+
+  // ── Fila diária das cobranças ───────────────────────────────────────────
   /**
    * Os leads de cada vendedor ativo (até `limite`, se vier), entre as etapas: uma
    * rodada pega o mais vermelho de cada etapa, a próxima o segundo, e assim
    * por diante. A etapa cujo mais vermelho está mais atrasado começa a rodada.
    * Pergunta da próxima data sem resposta não tira o lead da lista (pedido do
    * Felipe, 15/12/2026): antes ele vencia e ficava esquecido.
+   * `idsGestaoAtiva`: quem é da gestão e tem lead próprio é cobrado pelo que
+   * combinou e pela data que falta, sem os prazos de etapa.
    * Devolve { idVendedor: [idLead, ...] } na ordem de escolha.
    */
-  function montarFila(leads, pipelines, idsVendedoresAtivos, agoraMs, limite) {
+  function montarFila(leads, pipelines, idsVendedoresAtivos, agoraMs, limite, idsGestaoAtiva) {
     var max = limite || LIMITE_POR_VENDEDOR;
-    var ativos = (idsVendedoresAtivos || []).map(String);
+    var ativos = (idsVendedoresAtivos || []).map(String), gestao = (idsGestaoAtiva || []).map(String);
     var porVendedor = {};
     (leads || []).forEach(function (l) {
       var v = String(l.idVendedor || '');
-      if (ativos.indexOf(v) === -1) return;
+      var daGestao = ativos.indexOf(v) === -1;
+      if (daGestao && gestao.indexOf(v) === -1) return;
+      var pendencia = pendenciaDoLead(l, pipelines, agoraMs);
+      if (!pendencia || (daGestao && pendencia === 'vermelho')) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
-      if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
     });
@@ -7472,10 +7500,10 @@ function cobrancaInstalarGatilho() {
     var a = lerIdAviso(id);
     if (!a || !lead) return false;
     var s = situacaoDoLead(lead, pipelines, agoraMs);
-    if (!(a.tipo === TIPOS_AVISO.lembrete ? s.noSupervisor : s.avisaData)) return false;
+    if (!s.avisaData) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
-    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData;
+    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && ['retorno', 'vermelho'].indexOf(pendenciaDoLead(lead, pipelines, agoraMs)) !== -1;
     return false;
   }
 
@@ -7486,10 +7514,14 @@ function cobrancaInstalarGatilho() {
     if (tipo === TIPOS_AVISO.contato) {
       return { titulo: 'Falar com ' + nome + ' hoje', corpo: (d.etapa || '') + '. A mensagem da etapa está pronta para enviar.' + semTel };
     }
+    if (tipo === TIPOS_AVISO.lembrete && d.motivo === 'retorno') {
+      return { titulo: 'Você não falou com ' + nome, corpo: (d.etapa || '') + '. O contato estava marcado para ' + textoDataHora(d.combinadoEm) + '. Envie a mensagem pronta ou marque outra data no Funil.' + semTel };
+    }
     if (tipo === TIPOS_AVISO.lembrete) {
       var dias = d.atrasoDias > 0 ? ' há ' + d.atrasoDias + (d.atrasoDias === 1 ? ' dia' : ' dias') : '';
       return { titulo: nome + ' está sem próximo contato', corpo: (d.etapa || '') + ', prazo vencido' + dias + '. Envie a mensagem pronta ou marque uma data no Funil.' + semTel };
     }
+    if (d.motivo === 'semData') return { titulo: 'Você não marcou a próxima data de ' + nome, corpo: 'Sem a data, este cliente não aparece em dia nenhum. Toque para marcar.' };
     return { titulo: 'Qual a próxima data para falar com ' + nome + '?', corpo: 'Toque para marcar o próximo contato.' };
   }
 
@@ -7529,7 +7561,7 @@ function cobrancaInstalarGatilho() {
     ETAPAS_SO_COM_DATA: ETAPAS_SO_COM_DATA, ORIGEM_SISTEMA: ORIGEM_SISTEMA,
     etapaNoSupervisor: etapaNoSupervisor, etapaAvisaData: etapaAvisaData,
     dataProcessoMs: dataProcessoMs, inicioDoPrazoMs: inicioDoPrazoMs, corDoPrazo: corDoPrazo,
-    temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, montarFila: montarFila,
+    temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, pendenciaDoLead: pendenciaDoLead, montarFila: montarFila,
     idAviso: idAviso, lerIdAviso: lerIdAviso, contatoNaHora: contatoNaHora, avisoAindaVale: avisoAindaVale,
     textoDoAviso: textoDoAviso, textoDoResumo: textoDoResumo, textoDaCopia: textoDaCopia
   };
@@ -7551,7 +7583,8 @@ function supervisorVarrer() {
     var S = SupervisorRegras, agora = Date.now();
     var ctx = { cfg: cfg, S: S, agora: agora, pipelines: null, vendedores: null };
     var pendentes = supervisorConsulta_(cfg, 'SupervisorAvisoId', 'GREATER_THAN', '');
-    var contatos = supervisorConsulta_(cfg, 'ProximoContatoEm', 'GREATER_THAN_OR_EQUAL', S.inicioDoDia(agora), 'LESS_THAN_OR_EQUAL', agora + SUPERVISOR_ANTECEDENCIA_MS);
+    var fimDoDia = S.inicioDoDia(agora) + 86400000 - 1;
+    var contatos = supervisorConsulta_(cfg, 'ProximoContatoEm', 'GREATER_THAN_OR_EQUAL', S.inicioDoDia(agora), 'LESS_THAN_OR_EQUAL', fimDoDia);
     var perguntas = supervisorConsulta_(cfg, 'SupervisorPerguntaEm', 'LESS_THAN_OR_EQUAL', agora + SUPERVISOR_ANTECEDENCIA_MS);
     var horario = S.horarioDoLembrete(agora);
     var props = PropertiesService.getScriptProperties();
@@ -7569,10 +7602,10 @@ function supervisorVarrer() {
     pendentes.forEach(function (l) { porId[l.id] = l; });
     function atual(l) { var p = porId[l.id]; return p && !S.avisoAindaVale(p.avisoId, p, ctx.pipelines, agora) ? Object.assign({}, l, { avisoId: '' }) : l; }
 
-    // 2. Contato na data marcada (com até 15 min de antecedência, enviarEmMs na hora certa).
+    // 2. Contatos marcados para hoje, desde o começo do dia (30/12/2026); enviarEmMs guarda a hora do push.
     var pedidos = [];
     contatos.map(atual).forEach(function (l) {
-      if (!S.contatoNaHora(l, ctx.pipelines, agora, SUPERVISOR_ANTECEDENCIA_MS)) return;
+      if (!S.contatoNaHora(l, ctx.pipelines, agora, fimDoDia - agora)) return;
       var id = S.idAviso(S.TIPOS_AVISO.contato, l.id, l.proximoContatoEm);
       if (l.avisoId === id) return;
       pedidos.push({ tipo: S.TIPOS_AVISO.contato, lead: l, id: id, enviarEmMs: l.proximoContatoEm });
@@ -7586,12 +7619,13 @@ function supervisorVarrer() {
       pedidos.push({ tipo: S.TIPOS_AVISO.pergunta, lead: l, id: S.idAviso(S.TIPOS_AVISO.pergunta, l.id, l.perguntaEm), enviarEmMs: l.perguntaEm, apagar: ['SupervisorPerguntaEm'] });
     });
 
-    // 4. Lembrete dos vermelhos sem data, nos horários.
+    // 4. Cobranças do dia, nos horários: combinado que passou, prazo vencido e data que não foi marcada.
     if (fazLembrete) {
       supervisorLembretes_(ctx).forEach(function (p) {
-        var l = atual(p.lead), id = S.idAviso(S.TIPOS_AVISO.lembrete, l.id, horario.chave);
+        var tipo = p.motivo === 'semData' ? S.TIPOS_AVISO.pergunta : S.TIPOS_AVISO.lembrete;
+        var l = atual(p.lead), id = S.idAviso(tipo, l.id, horario.chave);
         if (l.avisoId === id) return;   // já criado por uma volta que caiu no meio
-        pedidos.push({ tipo: S.TIPOS_AVISO.lembrete, lead: l, id: id, atrasoDias: p.atraso });
+        pedidos.push({ tipo: tipo, lead: l, id: id, atrasoDias: p.atraso, motivo: p.motivo });
       });
     }
 
@@ -7648,26 +7682,29 @@ function supervisorGravarLead_(cfg, idLead, campos, apagar) {
   return fsCommit_(cfg, [supervisorEscritaLead_(cfg, idLead, campos, apagar)]);
 }
 
-// Lembrete trocado pelo do horário seguinte é apagado (o sininho mostra um só
-// por lead); os demais ficam como resolvidos.
+// Lembrete ou cobrança de data (chave dia-hora) trocado pelo do horário seguinte
+// é apagado (o sininho mostra um só por lead); os demais ficam como resolvidos.
 function supervisorEncerrarAviso_(cfg, idAviso, substituido) {
   var a = SupervisorRegras.lerIdAviso(idAviso);
   if (!a) return;
-  if (substituido && a.tipo === SupervisorRegras.TIPOS_AVISO.lembrete) { fsApagar_(cfg, 'notificacoes/' + idAviso); return; }
+  if (substituido && a.tipo !== SupervisorRegras.TIPOS_AVISO.contato && a.chave.indexOf('-') !== -1) { fsApagar_(cfg, 'notificacoes/' + idAviso); return; }
   try { fsCommit_(cfg, [fsUpdate_(cfg, 'notificacoes/' + idAviso, { resolvidaEm: Date.now() }, { exists: true })]); }
   catch (e) { console.error('Supervisor: não resolveu ' + idAviso + ': ' + e.message); }
 }
 
-// Todos os leads vencidos de hoje. Lê o funil de novo a cada chamada: se a
+// Todas as cobranças de hoje, com o motivo. Lê o funil de novo a cada chamada: se a
 // volta anterior caiu no meio, esta completa o que faltou.
 function supervisorLembretes_(ctx) {
   var S = ctx.S, leads = {}, out = [];
-  var ativos = ctx.vendedores.filter(ehVendedorAtivoFs_).map(function (v) { return String(v.IdVendedor); });
+  function ids(filtro) { return ctx.vendedores.filter(filtro).map(function (v) { return String(v.IdVendedor); }); }
   var todos = fsListar_(ctx.cfg, 'funil').map(supervisorLead_);
   todos.forEach(function (l) { leads[l.id] = l; });
-  var fila = S.montarFila(todos, ctx.pipelines, ativos, ctx.agora);
+  var fila = S.montarFila(todos, ctx.pipelines, ids(ehVendedorAtivoFs_), ctx.agora, 0, ids(ehGestaoAtivaFs_));
   Object.keys(fila).forEach(function (v) {
-    fila[v].forEach(function (id) { out.push({ lead: leads[id], atraso: S.situacaoDoLead(leads[id], ctx.pipelines, ctx.agora).atraso }); });
+    fila[v].forEach(function (id) {
+      var l = leads[id];
+      out.push({ lead: l, atraso: S.situacaoDoLead(l, ctx.pipelines, ctx.agora).atraso, motivo: S.pendenciaDoLead(l, ctx.pipelines, ctx.agora) });
+    });
   });
   return out;
 }
@@ -7701,7 +7738,7 @@ function supervisorCriarAvisos_(ctx, pedidos) {
     var l = p.lead, c = clientes['clientes/' + l.idCliente] || {};
     var nome = l.nome || c['Nome Razao Social'] || '';
     var tel = S.telefoneWa(l.telefone || c.Telefone || '');
-    var texto = S.textoDoAviso(p.tipo, { nome: nome, etapa: l.etapa, temTelefone: !!tel, atrasoDias: p.atrasoDias || 0 });
+    var texto = S.textoDoAviso(p.tipo, { nome: nome, etapa: l.etapa, temTelefone: !!tel, atrasoDias: p.atrasoDias || 0, motivo: p.motivo, combinadoEm: l.proximoContatoEm });
     var agrupar = agora_(p) && imediatos[l.idVendedor] > 1;
     var item = { p: p, msg: {
       titulo: texto.titulo, corpo: texto.corpo,
@@ -7711,7 +7748,10 @@ function supervisorCriarAvisos_(ctx, pedidos) {
       semPush: agrupar || undefined,
       acao: { tipo: p.tipo, idOportunidade: l.id, etapa: l.etapa, nome: nome, telefone: tel, nomeVendedor: nomes[l.idVendedor] || '' }
     } };
-    if (agrupar) emLote.push(item); else umPorUm(item);
+    if (p.motivo) item.msg.acao.motivo = p.motivo;
+    if (p.motivo === 'retorno') item.msg.acao.combinadoEm = l.proximoContatoEm;
+    // Agendado para mais tarde também só grava: o push sai na hora, pelo notificacoesVarrer.
+    if (agrupar || item.msg.enviarEmMs) emLote.push(item); else umPorUm(item);
   });
   function umPorUm(item) {
     var p = item.p, l = p.lead;
@@ -7738,7 +7778,7 @@ function supervisorCriarAvisos_(ctx, pedidos) {
     if (!gravou) { lote.forEach(umPorUm); continue; }
     lote.forEach(function (item) {
       var p = item.p;
-      contarNoResumo(p);
+      if (item.msg.semPush) contarNoResumo(p);
       if (p.lead.avisoId && p.lead.avisoId !== p.id) supervisorEncerrarAviso_(cfg, p.lead.avisoId, true);
     });
   }
@@ -7807,17 +7847,22 @@ function supervisorSimularFila() {
   var S = SupervisorRegras, agora = Date.now();
   var pipelines = fsListar_(cfg, 'funil_pipelines');
   var vendedores = vendedoresFs_(cfg);
-  var ativos = vendedores.filter(ehVendedorAtivoFs_).map(function (v) { return String(v.IdVendedor); });
-  var todos = fsListar_(cfg, 'funil').map(supervisorLead_);
-  var porId = {};
-  todos.forEach(function (l) { porId[l.id] = l; });
-  var fila = S.montarFila(todos, pipelines, ativos, agora);
+  var ctx = { cfg: cfg, S: S, agora: agora, pipelines: pipelines, vendedores: vendedores };
+  var cobrancas = supervisorLembretes_(ctx), fimDoDia = S.inicioDoDia(agora) + 86400000 - 1;
+  var hoje = supervisorConsulta_(cfg, 'ProximoContatoEm', 'GREATER_THAN_OR_EQUAL', S.inicioDoDia(agora), 'LESS_THAN_OR_EQUAL', fimDoDia)
+    .filter(function (l) { return S.contatoNaHora(l, pipelines, agora, fimDoDia - agora); });
+  function contar(lista, chave) {
+    var n = {};
+    lista.forEach(function (x) { var k = chave(x); n[k] = (n[k] || 0) + 1; });
+    return Object.keys(n).map(function (k) { return k + ' ' + n[k]; }).join(', ') || 'nenhum';
+  }
   vendedores.forEach(function (v) {
-    var ids = fila[String(v.IdVendedor)];
-    if (!ids) return;
-    var porEtapa = {};
-    ids.forEach(function (id) { var e = porId[id].etapa; porEtapa[e] = (porEtapa[e] || 0) + 1; });
-    console.log(v.Nome + ': ' + ids.length + ' lembretes (' + Object.keys(porEtapa).map(function (e) { return e + ' ' + porEtapa[e]; }).join(', ') + ')');
+    var id = String(v.IdVendedor);
+    var dele = cobrancas.filter(function (x) { return x.lead.idVendedor === id; });
+    var marcados = hoje.filter(function (l) { return l.idVendedor === id; }).length;
+    if (!dele.length && !marcados) return;
+    console.log(v.Nome + ': ' + marcados + ' marcados para hoje e ' + dele.length + ' cobranças. Motivo: ' +
+      contar(dele, function (x) { return x.motivo; }) + '. Etapa: ' + contar(dele, function (x) { return x.lead.etapa; }) + '.');
   });
   console.log('Pipeline do supervisor: ' + S.pipelineDoSupervisor(pipelines) + '. Próximo horário de lembrete agora: ' + JSON.stringify(S.horarioDoLembrete(agora)));
 }

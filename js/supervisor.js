@@ -129,7 +129,8 @@
     apiCall('registrarAtividadeFunil',{
       idOportunidade:a.idOportunidade, tipo:R().TIPO_TENTATIVA, origem:R().ORIGEM_SUPERVISOR,
       observacao:(propria?'Mensagem deste cliente':'Mensagem da etapa '+(etapa||''))+(lido?' (tentativa '+tentativa+')':'')+' aberta no WhatsApp pelo aviso do supervisor.',
-      proximoContatoEm:null, supervisorPerguntaEm:pergunta, resolverAviso:notif.id
+      proximoContatoEm:null, supervisorPerguntaEm:pergunta, resolverAviso:notif.id,
+      moverAoEnviar:window.SupervisorMensagens.AO_ENVIAR
     }).then(function(resp){
       if(!resp||!resp.ok){
         // Falha de gravação não é tentativa feita: libera o botão de novo.

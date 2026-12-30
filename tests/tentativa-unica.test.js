@@ -74,6 +74,17 @@ function banco(lead){
   // Sem os campos (Inserir Atividade), a data fica como está.
   const c3=banco({Atividades:[],ProximoContatoEm:1}); await c3.registrar({idOportunidade:'a',tipo:T});
   assert.equal(c3.doc().ProximoContatoEm,1);
+  // Novo Lead vai para Tentativa de Contato na mesma gravação; outra etapa, ou card já movido, fica.
+  const mv=async etapa=>{ const x=banco({Etapa:etapa,Atividades:[],Transicoes:[],EtapasPassadas:[]}); await x.registrar({idOportunidade:'a',tipo:T,moverAoEnviar:M.AO_ENVIAR}); return x.doc(); };
+  const m1=await mv('Novo Lead');
+  assert.equal(m1.Etapa,T); assert.deepEqual(m1.EtapasPassadas,[T]);
+  assert.equal(m1.Transicoes[0].Em,m1.Atividades[0].Em);   // a tentativa conta na etapa nova
+  assert.equal(M.numeroDaTentativa(m1),2);
+  const m2=await mv('Negociação');
+  assert.equal(m2.Etapa,'Negociação'); assert.equal(m2.Transicoes.length,0);
+  // Inserir Atividade à mão não move.
+  const m3=banco({Etapa:'Novo Lead',Atividades:[],Transicoes:[]}); await m3.registrar({idOportunidade:'a',tipo:T});
+  assert.equal(m3.doc().Etapa,'Novo Lead');
   // Conversa e ligação continuam livres no mesmo dia; ontem não trava hoje.
   assert.equal((await b.registrar({idOportunidade:'a',tipo:'Ligação'})).ok,true);
   assert.equal(b.doc().Atividades.length,2);
@@ -109,6 +120,7 @@ function banco(lead){
   assert.deepEqual(a.chamadas,['registrarAtividadeFunil']);
   assert.equal(a.dados[0].proximoContatoEm,null);
   assert.equal(typeof a.dados[0].supervisorPerguntaEm,'number');
+  assert.equal(a.dados[0].moverAoEnviar.para,T);
   // Recusado na gravação (outra aba chegou antes): avisa e segue travado nesta tela.
   a=aviso(lead([]),{ok:false,jaRegistrada:true,erro:'Já houve tentativa hoje.'});
   a.S.enviar(n); await espera();
@@ -119,12 +131,14 @@ function banco(lead){
   assert.match(ler('js/supervisao.js'),/if\(window\.SGSupervisor\.enviar\(n\)\)_clicados\[id\]=true;/);
 
   // Lista grande das 9h: o retorno combinado para as 15h fica no topo dos pendentes.
-  const cs={window:{},document:{},Date,setInterval(){}};
+  const cs={window:{SupervisorRegras:R},document:{},Date,setInterval(){}};
   vm.runInNewContext(ler('js/supervisao.js'),cs);
   const nove=Date.now()-6*3600000, muitos=Array.from({length:120},(_,i)=>({id:'l'+i,tipo:'supervisor_lembrete',para:['v1'],criadoEmMs:nove}));
   const lista=cs.window.SGSupervisao.ordenar(muitos.concat([{id:'feito',tipo:'supervisor_contato',para:['v1'],resolvidaEm:1,criadoEmMs:nove},{id:'c15',tipo:'supervisor_contato',para:['v1'],criadoEmMs:nove+1,enviarEmMs:Date.now()-1000}]));
   assert.equal(lista[0].id,'c15');
   assert.equal(lista[121].id,'feito');
+  const mistura=cs.window.SGSupervisao.ordenar([{id:'venc',tipo:'supervisor_lembrete'},{id:'data',tipo:'supervisor_pergunta'},{id:'tarde',tipo:'supervisor_contato',enviarEmMs:Date.now()+9e6},{id:'perdido',tipo:'supervisor_lembrete',acao:{motivo:'retorno'}},{id:'agora',tipo:'supervisor_contato'}]);
+  assert.deepEqual(Array.from(mistura,x=>x.id),['agora','perdido','tarde','data','venc']);
 
   console.log('tentativa-unica: ok');
 })().catch(e=>{ console.error(e); process.exit(1); });

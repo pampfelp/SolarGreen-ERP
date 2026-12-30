@@ -35,11 +35,17 @@
     return 'pendente';
   }
   function ordem(n){ return {pendente:0,depois:1,feito:2}[situacao(n)]; }
+  // O que foi combinado vem antes dos prazos vencidos: a lista das 9h não tem teto
+  // (30/12/2026) e só as primeiras linhas aparecem sem "Ver todos".
+  function peso(n){
+    if(ordem(n)===2)return 9;
+    if(n.tipo==='supervisor_contato')return ordem(n)?2:0;
+    if((n.acao||{}).motivo==='retorno')return 1;
+    return n.tipo==='supervisor_pergunta'?3:4;
+  }
   function ordenar(lista){
     return lista.slice().sort(function(a,b){
-      // Retorno combinado antes dos prazos vencidos: a lista das 9h não tem teto
-      // (30/12/2026) e só as primeiras linhas aparecem sem "Ver todos".
-      return ordem(a)-ordem(b)||(b.tipo==='supervisor_contato')-(a.tipo==='supervisor_contato')||((a.enviarEmMs||a.criadoEmMs||0)-(b.enviarEmMs||b.criadoEmMs||0));
+      return peso(a)-peso(b)||((a.enviarEmMs||a.criadoEmMs||0)-(b.enviarEmMs||b.criadoEmMs||0));
     });
   }
   function contar(lista){
@@ -86,7 +92,8 @@
   function rotulo(n){
     var a=n.acao||{}, etapa=a.etapa||'';
     if(n.tipo==='supervisor_contato')return 'Contato marcado'+(n.enviarEmMs?' para '+hora(n.enviarEmMs):'')+(etapa?' · '+etapa:'');
-    if(n.tipo==='supervisor_pergunta')return 'Falta marcar a próxima data';
+    if(n.tipo==='supervisor_pergunta')return a.motivo==='semData'?'Não marcou a próxima data'+(etapa?' · '+etapa:''):'Falta marcar a próxima data';
+    if(a.motivo==='retorno')return 'Não falou no dia combinado, '+R().textoDataHora(a.combinadoEm)+(etapa?' · '+etapa:'');
     return (etapa?etapa+' · ':'')+'prazo vencido';
   }
   function nome(n){ return (n.acao&&n.acao.nome)||String(n.titulo||'').replace(/ está sem próximo contato$/,'').replace(/^Falar com | hoje$/g,'')||'Cliente'; }

@@ -1444,6 +1444,10 @@
     var qual=mensagem?'Mensagem da etapa '+m.etapa:m.propria?'Mensagem deste cliente':'Mensagem escrita na hora';
     var obs=qual+' (tentativa '+tentativa+(mensagem&&mensagem!==tentativa?', texto da '+mensagem+'ª':'')+') aberta no WhatsApp pelo card.';
     var nova={Tipo:SR().TIPO_TENTATIVA,Em:new Date().toISOString(),Observacao:obs};
+    // Primeira mensagem em Novo Lead leva o card para Tentativa de Contato (2026-12-30).
+    var AE=window.SupervisorMensagens.AO_ENVIAR;
+    var mover=lead.etapa===AE.de&&!!SR().etapaConfig(SR().idPipelineDoLead(lead.pipeline,funilPipelines),AE.para,funilPipelines);
+    var passadasAntes=lead.etapasPassadas||[], entrada={Etapa:AE.para,Em:nova.Em};
     // Muda o registro que estiver na lista agora (a escuta ao vivo pode ter trocado o objeto).
     function aplicar(mudar){
       var atual=funilRecords.filter(function(x){return String(x.id)===String(idLead);})[0];
@@ -1460,19 +1464,31 @@
     aplicar(function(x){
       x.atividades=(x.atividades||[]).concat([nova]);
       if(!dataMantida)x.proximoContatoEm=proximoMs;
+      if(mover){
+        x.etapa=AE.para;
+        x.transicoes=(x.transicoes||[]).concat([entrada]);
+        x.etapasPassadas=passadasAntes.indexOf(AE.para)===-1?passadasAntes.concat([AE.para]):passadasAntes;
+      }
     });
+    if(mover)garantirDataVisivelNoFiltro(dateKey(new Date()));
     var pergunta=proximoMs===null?SR().horarioDaPergunta(Date.now()):null;
-    mostrarToastFunil('Tentativa registrada. '+(pergunta?'Em '+SR().textoDataHora(pergunta)+' eu pergunto a próxima data.':'Próximo contato em '+SR().textoDataHora(proximoMs)+'.'));
+    mostrarToastFunil('Tentativa registrada'+(mover?' e card movido para '+AE.para:'')+'. '+(pergunta?'Em '+SR().textoDataHora(pergunta)+' eu pergunto a próxima data.':'Próximo contato em '+SR().textoDataHora(proximoMs)+'.'));
 
     function desfazerTentativa(motivo){
       aplicar(function(x){
         x.atividades=(x.atividades||[]).filter(function(a){return a!==nova;});
         if(!dataMantida)x.proximoContatoEm=proximoAntes;
+        if(mover&&x.etapa===AE.para){
+          x.etapa=AE.de;
+          x.transicoes=(x.transicoes||[]).filter(function(t){return t!==entrada;});
+          x.etapasPassadas=passadasAntes;
+        }
       });
       mostrarToastFunil(motivo,true);
     }
     // A data vai na mesma gravação: a tentativa repetida, recusada, não mexe nela.
     var dados={idOportunidade:idLead,tipo:nova.Tipo,observacao:obs};
+    if(mover)dados.moverAoEnviar=AE;
     if(!dataMantida)Object.assign(dados,{proximoContatoEm:proximoMs,supervisorPerguntaEm:pergunta,resolverAviso:lead.supervisorAvisoId||undefined});
     apiCall('registrarAtividadeFunil',dados).then(function(resp){
       if(!resp||!resp.ok)desfazerTentativa((resp&&resp.erro)||'Não foi possível registrar a tentativa de contato.');

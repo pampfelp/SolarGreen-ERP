@@ -3,8 +3,9 @@
  *
  * O vendedor marca a data do próximo contato; na hora, o sistema avisa com a
  * mensagem da etapa pronta, depois pergunta a próxima data e lembra dos leads
- * vermelhos sem data (todos, sem teto por dia). Nada aqui toca em DOM, rede
- * ou Firestore: entra dado, sai resultado.
+ * vermelhos sem data (todos, sem teto por dia). Combinado que passou sem contato
+ * e pergunta sem resposta são cobrados todo dia útil até alguém resolver. Nada
+ * aqui toca em DOM, rede ou Firestore: entra dado, sai resultado.
  *
  * Usado pelo Funil (js/funil.js), pelo sininho (js/supervisor.js), pelo teste
  * em Node (tests/supervisor-regras.test.js) e pelo Apps Script: a seção
@@ -260,24 +261,47 @@
     };
   }
 
-  // ── Fila diária dos vermelhos sem data ──────────────────────────────────
+  /**
+   * O que cobrar deste lead na lista das 9h (pedido do Felipe, 30/12/2026):
+   *   retorno   o dia combinado passou e ninguém falou com o cliente
+   *   vermelho  prazo da etapa vencido e sem data
+   *   semData   falou (ou o sistema perguntou) e não marcou a próxima data
+   * '' quando há data de hoje em diante ou nada a cobrar. A etapa vermelha vem
+   * antes da falta de data: o lembrete dela já pede a mensagem e a data.
+   */
+  function pendenciaDoLead(lead, pipelines, agoraMs) {
+    var s = situacaoDoLead(lead, pipelines, agoraMs);
+    if (!s.semData || !s.avisaData) return '';
+    var combinado = typeof lead.proximoContatoEm === 'number' ? lead.proximoContatoEm : null;
+    var contato = ultimaAtividadeMs(lead.atividades, [TIPO_TENTATIVA].concat(TIPOS_CONVERSA));
+    if (combinado !== null && (contato === null || contato < inicioDoDia(combinado))) return 'retorno';
+    if (s.noSupervisor && s.cor === 'red') return 'vermelho';
+    var perguntou = String(lead.avisoId || '').indexOf(TIPOS_AVISO.pergunta + ':') === 0;
+    return combinado !== null || perguntou ? 'semData' : '';
+  }
+
+  // ── Fila diária das cobranças ───────────────────────────────────────────
   /**
    * Os leads de cada vendedor ativo (até `limite`, se vier), entre as etapas: uma
    * rodada pega o mais vermelho de cada etapa, a próxima o segundo, e assim
    * por diante. A etapa cujo mais vermelho está mais atrasado começa a rodada.
    * Pergunta da próxima data sem resposta não tira o lead da lista (pedido do
    * Felipe, 15/12/2026): antes ele vencia e ficava esquecido.
+   * `idsGestaoAtiva`: quem é da gestão e tem lead próprio é cobrado pelo que
+   * combinou e pela data que falta, sem os prazos de etapa.
    * Devolve { idVendedor: [idLead, ...] } na ordem de escolha.
    */
-  function montarFila(leads, pipelines, idsVendedoresAtivos, agoraMs, limite) {
+  function montarFila(leads, pipelines, idsVendedoresAtivos, agoraMs, limite, idsGestaoAtiva) {
     var max = limite || LIMITE_POR_VENDEDOR;
-    var ativos = (idsVendedoresAtivos || []).map(String);
+    var ativos = (idsVendedoresAtivos || []).map(String), gestao = (idsGestaoAtiva || []).map(String);
     var porVendedor = {};
     (leads || []).forEach(function (l) {
       var v = String(l.idVendedor || '');
-      if (ativos.indexOf(v) === -1) return;
+      var daGestao = ativos.indexOf(v) === -1;
+      if (daGestao && gestao.indexOf(v) === -1) return;
+      var pendencia = pendenciaDoLead(l, pipelines, agoraMs);
+      if (!pendencia || (daGestao && pendencia === 'vermelho')) return;
       var s = situacaoDoLead(l, pipelines, agoraMs);
-      if (!s.noSupervisor || s.cor !== 'red' || !s.semData) return;
       var porEtapa = porVendedor[v] = porVendedor[v] || {};
       (porEtapa[l.etapa] = porEtapa[l.etapa] || []).push({ id: String(l.id), atraso: s.atraso });
     });
@@ -321,10 +345,10 @@
     var a = lerIdAviso(id);
     if (!a || !lead) return false;
     var s = situacaoDoLead(lead, pipelines, agoraMs);
-    if (!(a.tipo === TIPOS_AVISO.lembrete ? s.noSupervisor : s.avisaData)) return false;
+    if (!s.avisaData) return false;
     if (a.tipo === TIPOS_AVISO.contato) return lead.proximoContatoEm === Number(a.chave);
     if (a.tipo === TIPOS_AVISO.pergunta) return s.semData;
-    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && s.cor === 'red' && s.semData;
+    if (a.tipo === TIPOS_AVISO.lembrete) return a.chave.indexOf(chaveDia(agoraMs)) === 0 && ['retorno', 'vermelho'].indexOf(pendenciaDoLead(lead, pipelines, agoraMs)) !== -1;
     return false;
   }
 
@@ -335,10 +359,14 @@
     if (tipo === TIPOS_AVISO.contato) {
       return { titulo: 'Falar com ' + nome + ' hoje', corpo: (d.etapa || '') + '. A mensagem da etapa está pronta para enviar.' + semTel };
     }
+    if (tipo === TIPOS_AVISO.lembrete && d.motivo === 'retorno') {
+      return { titulo: 'Você não falou com ' + nome, corpo: (d.etapa || '') + '. O contato estava marcado para ' + textoDataHora(d.combinadoEm) + '. Envie a mensagem pronta ou marque outra data no Funil.' + semTel };
+    }
     if (tipo === TIPOS_AVISO.lembrete) {
       var dias = d.atrasoDias > 0 ? ' há ' + d.atrasoDias + (d.atrasoDias === 1 ? ' dia' : ' dias') : '';
       return { titulo: nome + ' está sem próximo contato', corpo: (d.etapa || '') + ', prazo vencido' + dias + '. Envie a mensagem pronta ou marque uma data no Funil.' + semTel };
     }
+    if (d.motivo === 'semData') return { titulo: 'Você não marcou a próxima data de ' + nome, corpo: 'Sem a data, este cliente não aparece em dia nenhum. Toque para marcar.' };
     return { titulo: 'Qual a próxima data para falar com ' + nome + '?', corpo: 'Toque para marcar o próximo contato.' };
   }
 
@@ -378,7 +406,7 @@
     ETAPAS_SO_COM_DATA: ETAPAS_SO_COM_DATA, ORIGEM_SISTEMA: ORIGEM_SISTEMA,
     etapaNoSupervisor: etapaNoSupervisor, etapaAvisaData: etapaAvisaData,
     dataProcessoMs: dataProcessoMs, inicioDoPrazoMs: inicioDoPrazoMs, corDoPrazo: corDoPrazo,
-    temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, montarFila: montarFila,
+    temDataValida: temDataValida, situacaoDoLead: situacaoDoLead, pendenciaDoLead: pendenciaDoLead, montarFila: montarFila,
     idAviso: idAviso, lerIdAviso: lerIdAviso, contatoNaHora: contatoNaHora, avisoAindaVale: avisoAindaVale,
     textoDoAviso: textoDoAviso, textoDoResumo: textoDoResumo, textoDaCopia: textoDaCopia
   };

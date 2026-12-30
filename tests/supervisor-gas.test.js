@@ -125,7 +125,9 @@ const tipos=()=>pushes.map(p=>p.tipo+':'+p.acao.idOportunidade).sort();
 reset();
 agoraMs=B(2026,11,5,9,0);
 C.supervisorVarrer();
-assert.deepEqual(tipos(),['supervisor_contato:a','supervisor_lembrete:b','supervisor_lembrete:e','supervisor_pergunta:c']);
+// j, marcado para 11h, já entra na lista de manhã, com o push para a hora dele (30/12).
+assert.deepEqual(tipos(),['supervisor_contato:a','supervisor_contato:j','supervisor_lembrete:b','supervisor_lembrete:e','supervisor_pergunta:c']);
+assert.equal(pushes.find(p=>p.acao.idOportunidade==='j').enviarEmMs,B(2026,11,5,11,0));
 const pa=pushes.find(p=>p.acao.idOportunidade==='a');
 assert.equal(pa.notifId,'supervisor_contato:a:'+B(2026,11,5,9,10));
 assert.equal(pa.enviarEmMs,B(2026,11,5,9,10));           // agendado para a hora marcada
@@ -174,7 +176,7 @@ db.funil.b.SupervisorPerguntaEm=S.horarioDaPergunta(B(2026,11,5,10,0));
 db.notificacoes['supervisor_lembrete:b:2026-11-05-9'].resolvidaEm=B(2026,11,5,10,0);   // o navegador resolveu
 agoraMs=B(2026,11,5,11,30);
 C.supervisorVarrer();
-assert.deepEqual(tipos(),['supervisor_contato:j','supervisor_pergunta:b']);   // contato de j (11h) e pergunta de b (11h30)
+assert.deepEqual(tipos(),['supervisor_pergunta:b']);   // pergunta de b (11h30); o contato de j saiu de manhã
 assert.ok(db.notificacoes['supervisor_lembrete:b:2026-11-05-9'].resolvidaEm);
 pushes=[];
 agoraMs=B(2026,11,5,13,0);
@@ -231,6 +233,42 @@ delete db.funil.a.ProximoContatoEm; db.funil.a.SupervisorPerguntaEm=B(2026,11,5,
 agoraMs=B(2026,11,5,10,30);
 C.supervisorVarrer();
 assert.ok(String(db.funil.a.SupervisorAvisoId).startsWith('supervisor_pergunta:a:'));
+
+// ── Cobra todo dia útil até resolver (30/12) ──
+reset();
+Object.keys(db.funil).forEach(id=>{ if(id!=='a'&&id!=='c')delete db.funil[id]; });
+const noPrazo=[{Etapa:'Negociação',Em:iso(B(2026,11,4,10))}];
+Object.assign(db.funil.a,{Etapa:'Negociação',Transicoes:noPrazo,ProximoContatoEm:B(2026,11,5,15)});           // combinado para quinta 15h
+Object.assign(db.funil.c,{Etapa:'Negociação',Transicoes:noPrazo,SupervisorPerguntaEm:B(2026,11,5,9,0)});     // pergunta de quinta
+agoraMs=B(2026,11,5,9,0); C.supervisorVarrer();
+assert.deepEqual(tipos(),['supervisor_contato:a','supervisor_pergunta:c']);
+// Sexta: ninguém falou com A e ninguém marcou a data de C.
+pushes=[]; agoraMs=B(2026,11,6,9,0); C.supervisorVarrer();
+assert.deepEqual(pushes.map(p=>p.titulo).sort(),['Você não falou com Cliente','Você não marcou a próxima data de Cliente']);
+assert.equal(pushes.find(p=>p.acao.idOportunidade==='a').acao.combinadoEm,B(2026,11,5,15));
+// Sábado descansa; segunda cobra de novo, sem acumular a de sexta no sininho.
+pushes=[]; agoraMs=B(2026,11,7,9,0); C.supervisorVarrer(); assert.equal(pushes.length,0);
+agoraMs=B(2026,11,9,9,0); C.supervisorVarrer();
+assert.deepEqual(tipos(),['supervisor_lembrete:a','supervisor_pergunta:c']);
+assert.equal(Object.keys(db.notificacoes).filter(k=>k.startsWith('supervisor_pergunta:c:2026')).length,1);
+// Marcou a data de C para quarta: some até lá. Falou com A sem marcar: passa a cobrar a data.
+db.funil.c.ProximoContatoEm=B(2026,11,11,10);
+db.funil.a.Atividades=[{Tipo:'Ligação',Em:iso(B(2026,11,9,10)),Observacao:''}];
+pushes=[]; agoraMs=B(2026,11,10,9,0); C.supervisorVarrer();
+assert.deepEqual(tipos(),['supervisor_pergunta:a']);
+pushes=[]; agoraMs=B(2026,11,11,0,5); C.supervisorVarrer();
+assert.deepEqual(tipos(),['supervisor_contato:c']);
+
+// Aviso resolvido antes da hora não toca o celular na hora marcada.
+{
+  const faixa=C.notifConsultarFaixa_, mandou=[];
+  const de=id=>({_id:id,para:['v1'],tipo:'supervisor_contato',enviarEmMs:agoraMs-1000});
+  C.notifConsultarFaixa_=(cfg,campo)=>campo==='enviarEmMs'?[Object.assign(de('feito'),{resolvidaEm:1}),de('pendente')]:[];
+  const enviar=C.notifEnviarDoc_; C.notifEnviarDoc_=(cfg,d)=>{ mandou.push(d._id); return 1; };
+  const log=console.log; console.log=()=>{}; C.notificacoesVarrer(); console.log=log;
+  assert.deepEqual(mandou,['pendente']);
+  C.notifConsultarFaixa_=faixa; C.notifEnviarDoc_=enviar;
+}
 
 // ── Sem teto (30/12): 260 vencidos em três etapas, mais o contato combinado do dia ──
 function cheio(){

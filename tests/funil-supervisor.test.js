@@ -233,10 +233,30 @@ const espera=()=>new Promise(r=>setImmediate(r));
   assert.equal(textoUrl(),'Oi, Maria! Aqui é Carla, da Solar Green. E a usina?');
   assert.equal(chamadas[0].dados.observacao,'Mensagem deste cliente (tentativa 2) aberta no WhatsApp pelo card.');
   assert.equal(typeof chamadas[0].dados.supervisorPerguntaEm,'number');
-  // Já enviada: segue a cadência da etapa de antes.
+  // Primeira mensagem em Novo Lead (30/12): o card vai para Tentativa de Contato na mesma gravação.
+  assert.deepEqual(JSON.parse(JSON.stringify(chamadas[0].dados.moverAoEnviar)),{de:'Novo Lead',para:'Tentativa de Contato'});
+  assert.equal(chamadas.length,1);
+  assert.equal(F.lead('c').etapa,'Tentativa de Contato');
+  assert.equal(F.lead('c').diasNaEtapa,0);
+  assert.equal(F.lead('c').transicoes[F.lead('c').transicoes.length-1].Etapa,'Tentativa de Contato');
+  assert.equal(F.lead('c').etapasPassadas.indexOf('Tentativa de Contato')!==-1,true);
+  // A que saiu foi a 1ª da etapa nova: a próxima é a 2ª.
   F.contato('c');
-  assert.equal(campos['fct-tentativa'].value,'3');
-  assert.equal(campos['fct-texto'].value,M.mensagem('Negociação',{nome:'Maria',vendedor:'Carla',tentativa:3}));
+  assert.equal(campos['fct-tentativa'].value,'2');
+  assert.equal(campos['fct-texto'].value,M.mensagem('Tentativa de Contato',{nome:'Maria',vendedor:'Carla',tentativa:2}));
+  // Gravação recusada: volta para Novo Lead como estava.
+  respostaApi={ok:false,erro:'x'};
+  abrir(Object.assign(sis(),{mensagemContato:'Oi!'}));
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(F.lead('c').etapa,'Novo Lead');
+  assert.equal(F.lead('c').transicoes.length,2);
+  assert.equal(F.lead('c').etapasPassadas.length,0);
+  respostaApi={ok:true};
+  // Só essas duas etapas: em Negociação o card fica onde está.
+  abrir({etapa:'Negociação',transicoes:[{Etapa:'Negociação',Em:new Date(agora-DIA).toISOString()}]});
+  campos['fct-enviarBtn'].onclick(); await espera();
+  assert.equal(F.lead('c').etapa,'Negociação');
+  assert.ok(!('moverAoEnviar' in chamadas[0].dados));
 
   // Novo Lead sem mensagem própria nem etapa anterior: caixa vazia, nada sai sem texto.
   abrir({etapa:'Novo Lead',transicoes:[{Etapa:'Novo Lead',Em:new Date(agora-DIA).toISOString()}]});

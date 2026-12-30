@@ -177,6 +177,12 @@
     return 'Já houve tentativa de contato com este cliente hoje às ' + hora + '. A próxima fica liberada amanhã ou na hora do retorno marcado para hoje.';
   }
 
+  /**
+   * Primeira mensagem pelo botão Enviar tira o lead de Novo Lead (pedido do
+   * Felipe, 30/12/2026). Só estas duas etapas; as outras o vendedor move.
+   */
+  var AO_ENVIAR = { de: 'Novo Lead', para: 'Tentativa de Contato' };
+
   function primeiro(s) { return String(s == null ? '' : s).trim().split(/\s+/)[0] || ''; }
   function capitalizar(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ''; }
 
@@ -193,7 +199,7 @@
 
   var api = {
     APROVADO: APROVADO, POR_ETAPA: POR_ETAPA, VARIACOES: VARIACOES, PADRAO: PADRAO, PADRAO_VARIACOES: PADRAO_VARIACOES,
-    mensagem: mensagem, preencher: preencher, mensagemPropria: mensagemPropria, numeroDaTentativa: numeroDaTentativa, tentativaDeHoje: tentativaDeHoje, avisoTentativaDeHoje: avisoTentativaDeHoje, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
+    mensagem: mensagem, preencher: preencher, mensagemPropria: mensagemPropria, numeroDaTentativa: numeroDaTentativa, tentativaDeHoje: tentativaDeHoje, avisoTentativaDeHoje: avisoTentativaDeHoje, AO_ENVIAR: AO_ENVIAR, etapaDaMensagem: etapaDaMensagem, totalDeMensagens: totalDeMensagens
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.SupervisorMensagens = api;
