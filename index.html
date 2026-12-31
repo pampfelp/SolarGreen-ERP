@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="css/app.css?v=20261223a">
 <link rel="stylesheet" href="css/agendamentos-dia.css?v=20261126a">
 <link rel="stylesheet" href="css/faturamento.css?v=20261001e">
+<link rel="stylesheet" href="css/funil-indicadores.css?v=20261231a">
 <link rel="stylesheet" href="css/dashboard-dre.css?v=20261021a">
 </head>
 <body>
@@ -758,6 +759,33 @@
 
   <div id="f-mainContent" style="display:none;">
 
+  <div class="sub-tabs" role="tablist" aria-label="Seções do Funil">
+    <button type="button" class="sub-tab" role="tab" id="f-tabFunil" aria-selected="true" aria-controls="f-painelFunil" tabindex="0">Funil</button>
+    <button type="button" class="sub-tab" role="tab" id="f-tabIndicadores" aria-selected="false" aria-controls="f-painelIndicadores" tabindex="-1">Indicadores</button>
+  </div>
+
+  <!-- Indicadores de atividade do dia (js/funil-indicadores.js) -->
+  <div id="f-painelIndicadores" role="tabpanel" aria-labelledby="f-tabIndicadores" hidden>
+    <div class="fi-dia">
+      <button type="button" id="fi-anterior" aria-label="Dia anterior">‹</button>
+      <span class="fi-data" id="fi-data" aria-live="polite"></span>
+      <button type="button" id="fi-proximo" aria-label="Próximo dia">›</button>
+      <button type="button" id="fi-hoje">Hoje</button>
+      <button type="button" id="fi-ontem">Ontem</button>
+      <span class="fi-escolher"><button type="button" id="fi-escolher">Escolher data</button><input type="date" id="fi-dataCampo" tabindex="-1" aria-hidden="true"></span>
+      <select id="fi-vendedor" aria-label="Vendedor"></select>
+    </div>
+    <div class="fi-nums" id="fi-nums"></div>
+    <div class="fi-cx fi-rol" id="fi-porVendedor"><h2>Por vendedor <small id="fi-legenda"></small></h2><table id="fi-tabela"></table></div>
+    <div class="fi-cx">
+      <div class="fi-topo"><h2 id="fi-titulo"></h2><div class="fi-seg" id="fi-seg" role="group" aria-label="Mostrar"></div></div>
+      <div class="fi-filtros"><input type="search" id="fi-busca" placeholder="Buscar cliente" aria-label="Buscar cliente"><select id="fi-etapa" aria-label="Etapa"></select></div>
+      <div class="fi-chips" id="fi-chips"></div>
+      <div id="fi-lista"></div>
+    </div>
+  </div>
+
+  <div id="f-painelFunil" role="tabpanel" aria-labelledby="f-tabFunil">
     <!-- Filtros -->
     <div class="filters" style="align-items:flex-start;">
       <div class="field"><label>Período de</label><input type="date" id="f-dateFrom"></div>
@@ -873,6 +901,7 @@
       <strong>Data</strong>: data da última vez que o lead entrou nessa etapa OU teve uma Conversa no WhatsApp/Ligação registrada (o que for mais recente); tag "log" indica quando vem do histórico. Se nunca houve nenhum dos dois, mostra a data de criação. <strong>Dias</strong>: dias corridos desde a Data, com cor baseada nas regras da aba FunilSLA (verde/amarelo/vermelho). <strong>O filtro de período acima também usa essa mesma data</strong> (última movimentação), não a data de criação do lead.
     </footer>
 
+  </div>
   </div>
 
   <div class="empty" id="f-emptyState">
@@ -2226,7 +2255,7 @@
 <script src="js/agenda-periodo.js?v=20261111a"></script>
 <script src="js/notif-agendamento.js?v=20261111a"></script>
 <script src="js/plano-regras.js?v=20261215a"></script>
-<script src="js/firestore-router.js?v=20261230a"></script>
+<script src="js/firestore-router.js?v=20261231a"></script>
 <script src="js/dre-categorias-extras.js?v=20261223a"></script>
 <script src="js/funil-contagem.js?v=20261228a"></script>
 <script src="js/sg-auth.js?v=20261215a"></script>
@@ -2239,7 +2268,9 @@
 <!-- supervisor-vendas -->
 <script src="js/supervisor-regras.js?v=20261230a"></script>
 <script src="js/supervisor-mensagens.js?v=20261230a"></script>
-<script src="js/funil.js?v=20261230a"></script>
+<script src="js/funil-indicadores-regras.js?v=20261231a"></script>
+<script src="js/funil.js?v=20261231a"></script>
+<script src="js/funil-indicadores.js?v=20261231a"></script>
 <script src="js/agendamentos-dia.js?v=20261126a"></script>
 <script src="js/agendamentos.js?v=20261126e"></script>
 <script src="js/clientes.js?v=20261116a"></script>

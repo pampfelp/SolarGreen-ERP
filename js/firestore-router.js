@@ -430,6 +430,7 @@
         // Supervisor de vendas (2026-11-05, js/supervisor-regras.js): data e hora
         // do próximo contato e a hora da pergunta "qual a próxima data?".
         ProximoContatoEm: campoSupervisor(p.proximoContatoEm),
+        DatasMarcadas: snap.exists&&snap.data().ProximoContatoEm===p.proximoContatoEm?undefined:dataMarcada(p.proximoContatoEm),
         SupervisorPerguntaEm: campoSupervisor(p.supervisorPerguntaEm)
       });
       return ref.set(doc,{merge:true});
@@ -509,6 +510,7 @@
         EtapasPassadas:mover?uniao(m.para):undefined,
         Transicoes:mover?uniao({Etapa:m.para,Em:agora}):undefined,
         ProximoContatoEm:campoSupervisor(p.proximoContatoEm),
+        DatasMarcadas:dataMarcada(p.proximoContatoEm),
         SupervisorPerguntaEm:campoSupervisor(p.supervisorPerguntaEm),
         // Origem (2026-11-05): 'supervisor' na tentativa do Enviar do aviso, ver
         // TENTATIVA_ZERA_PRAZO em js/supervisor-regras.js. Sem origem, igual a antes.
@@ -538,6 +540,11 @@
     if(v===null)return firebase.firestore.FieldValue.delete();
     return typeof v==='number'&&isFinite(v)?v:undefined;
   }
+  // Histórico de quando cada próxima data foi marcada (30/12/2026), para a aba
+  // Indicadores do Funil: ProximoContatoEm é sobrescrito e não guarda isso.
+  function dataMarcada(v){
+    return typeof v==='number'&&isFinite(v)?firebase.firestore.FieldValue.arrayUnion({Em:Date.now(),Para:v}):undefined;
+  }
   // Marca o aviso do sininho como resolvido na hora, para sumir da contagem.
   // Se a escrita falhar, a varredura do Apps Script resolve na próxima volta
   // (ela confere o lead), então o erro não volta para a tela.
@@ -551,6 +558,7 @@
   function atualizarProximoContatoFunil(p){
     var campos=semUndefined({
       ProximoContatoEm:campoSupervisor(p.proximoContatoEm),
+      DatasMarcadas:dataMarcada(p.proximoContatoEm),
       SupervisorPerguntaEm:campoSupervisor(p.supervisorPerguntaEm)
     });
     return db().collection('funil').doc(p.idOportunidade).update(campos)

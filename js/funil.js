@@ -281,7 +281,7 @@
       if(!(window.SGUtil.parseBRNumber(o.Valor)>0))return;
       var dt=parseBRDate(o.DataVenda);
       if(!dt)return;
-      out.push({idVenda:o.IdVenda,idCliente:o.IdCliente,idVendedor:o.IdVendedor,dt:dt,dateKey:dateKey(dt)});
+      out.push({idVenda:o.IdVenda,idCliente:o.IdCliente,idVendedor:o.IdVendedor,dt:dt,dateKey:dateKey(dt),nome:(o.NomeCliente||'').trim(),os:Array.isArray(o.OsVinculadas)?o.OsVinculadas:[]});
     });
     return out;
   }
@@ -322,6 +322,7 @@
         // e o aviso do sininho ainda pendente para este lead (gravado pelo Apps Script).
         proximoContatoEm:typeof o.ProximoContatoEm==='number'?o.ProximoContatoEm:null,
         supervisorAvisoId:String(o.SupervisorAvisoId||''),
+        datasMarcadas:o.DatasMarcadas||[], // [{Em,Para}], aba Indicadores
         // Campos calculados após enriquecimento com log/SLA
         dataProcesso:null,dataProcessoKey:null,diasNaEtapa:0,slaColor:'green',temLog:false
       };
@@ -2293,7 +2294,8 @@
       slaColor:(leadAtual&&leadAtual.etapa===etapa)?leadAtual.slaColor:'green',
       temLog:true, etapasPassadas:etapasPassadasNovo, transicoes:transicoesNovo,
       proximoContatoEm:proximoMs!==null?proximoMs:((leadAtual&&leadAtual.proximoContatoEm)||null),
-      supervisorAvisoId:(leadAtual&&leadAtual.supervisorAvisoId)||''
+      supervisorAvisoId:(leadAtual&&leadAtual.supervisorAvisoId)||'',
+      datasMarcadas:(leadAtual&&leadAtual.datasMarcadas)||[]
     };
     var avisoResolver=avisoParaResolver(leadAtual,proximoMs===null?undefined:proximoMs,etapa);
     if(indiceExistente===-1)funilRecords.push(registroNovo);
@@ -2394,6 +2396,7 @@
   }
 
   function render(){
+    if(window.SGFunilIndicadores)window.SGFunilIndicadores.atualizar();
     if(!origensCarregadas&&document.getElementById('f-selOrigem').value!=='__all__'){
       document.getElementById('f-tableHint').textContent='Carregando origens dos clientes…';
       garantirClientesCarregados();
@@ -3001,7 +3004,52 @@
     })();
   }
 
+  // ── Aba Indicadores (js/funil-indicadores.js, 30/12/2026) ──
+  // Os dados já carregados aqui, no formato de js/funil-indicadores-regras.js.
+  function dadosDosIndicadores(){
+    return {
+      leads:funilRecords.map(function(r){
+        return {id:String(r.id),idCliente:r.idCliente,idVendedor:r.idVendedor,nome:nomeDoCliente(r.idCliente,r.nomeCliente),etapa:r.etapa,pipeline:r.pipeline,
+          transicoes:r.transicoes,atividades:r.atividades,criadoMs:r.dt?r.dt.getTime():null,proximoContatoEm:r.proximoContatoEm,avisoId:r.supervisorAvisoId,datasMarcadas:r.datasMarcadas||[]};
+      }),
+      pipelines:funilPipelines,
+      vendedores:Object.keys(vendedoresMap).map(function(id){return vendedoresMap[id];}),
+      vendas:vendasRecords.filter(function(v){return !vendaEhDeCEO(v);}).map(function(v){
+        return {idVenda:v.idVenda,idCliente:v.idCliente,idVendedor:v.idVendedor,nome:nomeDoCliente(v.idCliente,v.nome),dia:v.dateKey,os:v.os};
+      })
+    };
+  }
+  function nomeDoCliente(id,reserva){ var c=clientesMap[id]||{}; return c['Nome Razao Social']||c.Nome||reserva||nomeClienteFor(id); }
+  // Marca só a próxima data, sem mexer na etapa. Otimista, com desfazer.
+  function marcarDataDoLead(idLead){
+    function buscar(){ return funilRecords.filter(function(x){return String(x.id)===String(idLead);})[0]; }
+    var r=buscar();
+    if(!r||!window.SGSupervisor)return;
+    window.SGSupervisor.pedirProximoContato({titulo:'Próximo contato',mensagem:'Qual a próxima data para falar com '+nomeClienteFor(r.idCliente)+'?',valorInicial:r.proximoContatoEm}).then(function(ms){
+      var lead=buscar();
+      if(ms===null||!lead)return;
+      var antes=lead.proximoContatoEm, marca={Em:Date.now(),Para:ms};
+      lead.proximoContatoEm=ms; lead.datasMarcadas=(lead.datasMarcadas||[]).concat([marca]);
+      _epoca.marcar();
+      render();
+      mostrarToastFunil('Próximo contato em '+SR().textoDataHora(ms)+'.');
+      function desfazer(motivo){
+        var x=buscar();
+        if(x){ x.proximoContatoEm=antes; x.datasMarcadas=(x.datasMarcadas||[]).filter(function(d){return d!==marca;}); }
+        _epoca.marcar();
+        render();
+        mostrarToastFunil(motivo,true);
+      }
+      apiCall('atualizarProximoContatoFunil',{idOportunidade:idLead,proximoContatoEm:ms,supervisorPerguntaEm:null,resolverAviso:avisoParaResolver(lead,ms,lead.etapa)}).then(function(resp){
+        if(!resp||!resp.ok)desfazer((resp&&resp.erro)||'Não foi possível salvar o próximo contato.');
+      }).catch(function(err){ desfazer('Erro de conexão, próximo contato não salvo: '+err.message); });
+    });
+  }
+
   window.funilApp={init:init,atualizarClienteCache:atualizarClienteCache,abrirLead:abrirLead};
+  Object.assign(window.funilApp,{dadosDosIndicadores:dadosDosIndicadores,nomeVendedor:nomeFor,marcarData:marcarDataDoLead,
+    podeFazerContato:function(id){ var r=funilRecords.filter(function(x){return String(x.id)===String(id);})[0]; return !!r&&podeFazerContato(r); },
+    fazerContato:abrirModalContato});
 
 })();
 
